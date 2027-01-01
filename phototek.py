@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Archive DNG photographs and generate an offline contact sheet."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing, contextmanager
+from datetime import datetime
+from html import escape
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.parse import quote
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+@contextmanager
+def atomic_file(path):
+    """Publish a complete generated file, even when replacing an older sheet."""
+    temp = NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with temp:
+            yield temp
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
+def exiftool(path, *options, data=None):
+    result = subprocess.run(["exiftool", *options, str(path)], input=data, capture_output=True)
+    if result.returncode:
+        raise ValueError(result.stderr.decode(errors="replace").strip() or "ExifTool failed")
+    return result.stdout
+
+
+def read_tags(path):
+    # Include maker notes, unknown tags and duplicate tags in distinct groups.
+    raw = exiftool(path, "-j", "-G1:4", "-a", "-u", "--System:all", "-Orientation#", "-all")
+    tags = json.loads(raw)[0]
+    tags.pop("SourceFile", None)  # Don't persist the card's mount path.
+    if tags.get("File:FileType") != "DNG" or "ExifTool:Error" in tags:
+        raise ValueError(tags.get("ExifTool:Error", "not a DNG file"))
+    return tags
+
+
+def tag_values(tags, keys):
+    """Keep ExifTool's CopyN groups in the JSON but ignore them for lookups."""
+    for wanted in keys:
+        for key, value in tags.items():
+            if re.sub(r":Copy\d+:", ":", key) == wanted:
+                yield key, value
+
+
+def capture_time(tags, source):
+    keys = ("ExifIFD:DateTimeOriginal", "IFD0:DateTimeOriginal",
+            "ExifIFD:CreateDate", "XMP-xmp:CreateDate")
+    for key, value in tag_values(tags, keys):
+        try:
+            return datetime.strptime(str(value)[:19], "%Y:%m:%d %H:%M:%S"), key
+        except ValueError:
+            continue
+    return datetime.fromtimestamp(source.stat().st_mtime), "mtime"
+
+
+def first_tag(tags, *keys):
+    """Skip blank camera fields and handle XMP lists of creators."""
+    for _, value in tag_values(tags, keys):
+        if isinstance(value, list):
+            value = ", ".join(map(str, value))
+        if str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def credit_preview(data, photo):
+    options = []
+    if photo["author"]:
+        options.extend([f"-EXIF:Artist={photo['author']}", f"-XMP-dc:Creator={photo['author']}"])
+    if photo["license"]:
+        options.append(f"-XMP-xmpRights:UsageTerms={photo['license']}")
+        if photo["license"].startswith(("https://", "http://")):
+            options.append(f"-XMP-cc:License={photo['license']}")
+    if not options:
+        return data
+    # Only the extracted JPEG passes through the writer. Never edit a DNG.
+    return exiftool("-", *options, "-o", "-", data=data)
+
+
+def extract_preview(source, photo, target):
+    for tag in ("JpgFromRaw", "PreviewImage", "ThumbnailImage"):
+        if any(key.endswith(":" + tag) for key in photo["tags"]):
+            data = exiftool(source, "-b", "-" + tag)
+            if data.startswith(b"\xff\xd8\xff"):
+                data = credit_preview(data, photo)
+                with atomic_file(target) as stream:
+                    stream.write(data)
+                return
+    print(f"{source}: no embedded JPEG", file=sys.stderr)
+
+
+def copy_original(source, dest, digest):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        if sha256(dest) != digest:
+            raise ValueError(f"refusing to overwrite different bytes at {dest}")
+        return
+    with source.open("rb") as src:
+        out = dest.open("xb")
+        try:
+            with out:
+                shutil.copyfileobj(src, out)
+            if sha256(dest) != digest:
+                raise ValueError(f"copy verification failed for {dest}")
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+
+
+def read_sidecar(path):
+    photo = json.loads(path.read_bytes())
+    if (not re.fullmatch(r"[a-f0-9]{64}", path.stem)
+            or photo["sha256"] != path.stem
+            or not isinstance(photo["custom"], dict)):
+        raise ValueError(f"invalid metadata in {path}")
+    return photo
+
+
+def import_photo(source, root, custom, author, license_text):
+    digest = sha256(source)
+    sidecar = root / "metadata" / f"{digest}.json"
+    preview = root / "previews" / f"{digest}.jpg"
+    if sidecar.exists():
+        photo = read_sidecar(sidecar)
+        updated = False
+    else:
+        updated = True
+        tags = read_tags(source)
+        taken, date_source = capture_time(tags, source)
+        photo = {
+            "sha256": digest,
+            "filename": source.name,
+            "taken_at": taken.isoformat(timespec="seconds"),
+            "date_source": date_source,
+            "original": f"{taken:%Y/%m/%d}/{digest[:16]}_{source.name}",
+            "author": first_tag(tags, "IFD0:Artist", "XMP-dc:Creator", "IPTC:By-line"),
+            "license": first_tag(tags, "XMP-cc:License", "XMP-xmpRights:UsageTerms"),
+            "custom": custom,
+            "tags": tags,
+        }
+
+    dest = root / photo["original"]
+    if not dest.resolve().is_relative_to(root):
+        raise ValueError(f"invalid original path in {sidecar}")
+    copy_original(source, dest, digest)
+    for key, fallback in (("author", author), ("license", license_text)):
+        if not photo[key] and fallback:
+            photo[key] = fallback
+            updated = True
+    if updated or not preview.exists():
+        extract_preview(dest, photo, preview)
+    if updated:
+        with atomic_file(sidecar) as stream:
+            stream.write(json.dumps(photo, ensure_ascii=False, indent=2).encode())
+    return photo
+
+
+def cache_photo(db, photo):
+    db.execute(
+        "INSERT OR REPLACE INTO photos VALUES (?, ?, ?, ?)",
+        (photo["sha256"], photo["taken_at"], photo["original"], json.dumps(photo)),
+    )
+
+
+def card(photo, root):
+    digest = photo["sha256"]
+    name = escape(photo["filename"])
+    preview = f"previews/{digest}.jpg"
+    image = "No embedded preview"
+    tags = photo["tags"]
+    if (root / preview).is_file():
+        orientation = tags.get("IFD0:Orientation", 1)
+        rotation = {3: 180, 6: 90, 8: -90}.get(orientation, 0)
+        layout = "portrait" if abs(rotation) == 90 else "landscape"
+        image = (
+            f'<a href="{preview}"><img loading="lazy" alt="Preview of {name}" '
+            f'class="{layout}" style="transform:rotate({rotation}deg)" src="{preview}"></a>'
+        )
+
+    camera = escape(first_tag(tags, "IFD0:Model") or "Unknown camera")
+    lens = escape(first_tag(tags, "ExifIFD:LensModel", "Composite:LensID", "ExifIFD:LensInfo"))
+    aperture = first_tag(tags, "ExifIFD:FNumber", "ExifIFD:ApertureValue")
+    settings = " · ".join(
+        escape(fmt.format(value))
+        for value, fmt in [
+            (first_tag(tags, "ExifIFD:FocalLength"), "{}"),
+            (aperture, "ƒ/{}"),
+            (first_tag(tags, "ExifIFD:ExposureTime"), "{} s"),
+            (first_tag(tags, "ExifIFD:ISO"), "ISO {}"),
+        ]
+        if value
+    )
+    credit = " · ".join(escape(value) for value in (photo["author"], photo["license"]) if value)
+    fields = "".join(
+        f"<div><b>{escape(key)}</b> {escape(str(value))}</div>"
+        for key, value in photo["custom"].items()
+    )
+    taken = escape(photo["taken_at"].replace("T", "  "))
+    metadata = escape(json.dumps(photo, ensure_ascii=False, indent=2))
+    return f"""
+    <article>
+      <div class="frame">{image}</div>
+      <time>{taken}</time>
+      <h2>{name}</h2>
+      <div>{camera}</div>
+      <div>{lens}</div>
+      <div class="settings">{settings}</div>
+      <div class="custom">{credit}{fields}</div>
+      <footer>
+        <a download href="{quote(photo['original'])}">Original ↓</a>
+        <a href="metadata/{digest}.json">JSON</a>
+        <details><summary>Metadata</summary><pre>{metadata}</pre></details>
+      </footer>
+    </article>"""
+
+
+def render_sheet(root, db):
+    template = Path(__file__).with_name("contact_sheet.html").read_text(encoding="utf-8")
+    before, after = template.split("<!-- cards -->")
+    count = db.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+    with atomic_file(root / "index.html") as stream:
+        stream.write(before.replace("{{count}}", str(count)).encode())
+        for (data,) in db.execute("SELECT data FROM photos ORDER BY taken_at DESC, sha256"):
+            stream.write(card(json.loads(data), root).encode())
+        stream.write(after.encode())
+
+
+def archive(source, root, custom, author="", license_text=""):
+    root = root.resolve()
+    if source is not None:
+        source = source.resolve()
+        if not source.is_dir() or root.is_relative_to(source) or source.is_relative_to(root):
+            raise ValueError("use an existing input directory and a separate output directory")
+        if not shutil.which("exiftool"):
+            raise ValueError("install ExifTool and put exiftool on PATH")
+    index = root / "index.html"
+    if index.exists():
+        with index.open("rb") as stream:
+            if b"<!-- Generated by Phototek -->" not in stream.read(128):
+                raise ValueError(f"refusing to overwrite unrelated {index}")
+    metadata = root / "metadata"
+    if source is None and not metadata.is_dir():
+        raise ValueError("no metadata directory to rebuild from")
+    metadata.mkdir(parents=True, exist_ok=True)
+    (root / "previews").mkdir(exist_ok=True)
+    cache = metadata / "cache.sqlite3"
+    failures = 0
+    with closing(sqlite3.connect(cache)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS photos (
+            sha256 TEXT PRIMARY KEY, taken_at TEXT, original TEXT, data TEXT
+        )""")
+        if source is None or not db.execute("SELECT 1 FROM photos LIMIT 1").fetchone():
+            db.execute("DELETE FROM photos")
+            for sidecar in metadata.glob("*.json"):
+                cache_photo(db, read_sidecar(sidecar))
+        if source is not None:
+            for path in source.rglob("*"):
+                if path.suffix.lower() != ".dng" or path.is_symlink() or not path.is_file():
+                    continue
+                try:
+                    photo = import_photo(path, root, custom, author, license_text)
+                except (OSError, ValueError, KeyError) as error:
+                    print(f"{path}: {error}", file=sys.stderr)
+                    failures += 1
+                    continue
+                cache_photo(db, photo)
+                print(f"{path} -> {photo['original']}")
+        render_sheet(root, db)
+    return int(bool(failures))
+
+
+def field(text):
+    key, sep, value = text.partition("=")
+    if not sep or not key.strip():
+        raise argparse.ArgumentTypeError("expected KEY=VALUE")
+    return key.strip(), value
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("input", type=Path, nargs="?", help="camera card or input directory")
+    mode.add_argument("--rebuild", action="store_true", help="refresh cache and sheet from JSON")
+    parser.add_argument("output", type=Path, help="dedicated photo archive directory")
+    parser.add_argument("--author", default="", help="photographer if missing from metadata")
+    parser.add_argument("--license", default="", help="license if missing from metadata")
+    parser.add_argument("--meta", type=field, action="append", default=[], metavar="KEY=VALUE",
+                        help="custom field for new photos (repeatable)")
+    args = parser.parse_args()
+    if args.rebuild and (args.meta or args.author or args.license):
+        parser.error("metadata options require an input directory")
+    try:
+        return archive(args.input, args.output, dict(args.meta), args.author, args.license)
+    except (OSError, ValueError, KeyError, sqlite3.Error) as error:
+        parser.exit(1, f"phototek: {error}\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

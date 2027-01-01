@@ -1,4 +1,96 @@
-# phototek
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+# Phototek
 
-Phototek is a an open source project to solve my challenge of archiving and storing photographies.
+Phototek copies DNG photographs from a camera card or directory into a dated
+archive and builds a static, searchable contact sheet. It leaves the card alone.
 
+![Phototek contact sheet with three black-and-white Leica photographs of a man in a hat, a woman on an escalator, and a misty lakeshore](samples/contact-sheet.png)
+
+*[Sample photographs](https://foo.be/phototek/sample/) © Alexandre Dulaunoy,
+[CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
+The screenshot shows resized camera previews. [Recreate this sheet](samples/README.md).*
+
+## Import
+
+Use Python 3.11 or newer and [ExifTool](https://exiftool.org/) on your PATH.
+On Debian or Ubuntu, install `libimage-exiftool-perl`. On macOS, run
+`brew install exiftool`. No Python packages are required.
+
+Keep `phototek.py` and `contact_sheet.html` together. Choose a dedicated output
+directory separate from the input. Phototek creates it if needed.
+
+```sh
+python3 phototek.py /media/LEICA/DCIM ~/Pictures/Phototek \
+    --meta "collection=Street photography" --meta "city=Brussels"
+```
+
+Open `~/Pictures/Phototek/index.html` in a browser. Search by date, filename,
+camera or metadata. Click a preview for the embedded JPEG, **Original** for the
+DNG, **JSON** for its sidecar or **Metadata** for the full record. The sheet
+uses relative links and needs no server. You can move the archive as a unit.
+
+### Photographer, license and lens
+
+Phototek reads the photographer from EXIF Artist, XMP Creator or IPTC By-line.
+Use the following options to fill missing credits on a card you own.
+
+```sh
+python3 phototek.py /media/LEICA/DCIM ~/Pictures/Phototek \
+    --author "Your name" --license "Your license"
+```
+
+These options also fill blank credits on repeat imports. Existing credits take
+precedence. Phototek records the resolved values in JSON and SQLite, displays
+them on the sheet and writes them to the generated JPEG previews (EXIF Artist,
+XMP Creator and XMP UsageTerms). A license URL also sets XMP cc:License.
+The archived DNG and its original tags stay unchanged.
+
+Each card shows the lens model when available, focal length, aperture, shutter
+speed and ISO. Phototek uses EXIF ApertureValue when FNumber is absent. On
+Leica M cameras the recorded aperture may be an estimate. Open **Metadata**
+for additional lens details, including manufacturer and lens specifications.
+
+## How the archive works
+
+- Phototek scans subdirectories for `.dng` files, ignoring case and skipping
+  symlinks. It uses the camera's `DateTimeOriginal`, falling back to `CreateDate`
+  and finally the file's modification time in local time.
+- Originals go under `YYYY/MM/DD/`. The first 16 hexadecimal characters of
+  the file's SHA-256 digest precede the original name, so two cameras can
+  both use `L1000713.DNG`. Phototek verifies each copy against the full hash
+  and refuses to overwrite different bytes. Importing identical bytes again
+  keeps the first name and custom fields.
+- `metadata/<sha256>.json` holds the archive path, capture time, date source,
+  checksum, custom fields and tags reported by ExifTool, including EXIF and
+  maker notes. Binary payloads stay in the original. Keep this data private
+  if it includes GPS coordinates or camera serial numbers.
+- `previews/<sha256>.jpg` comes from the DNG. Phototek does no RAW development.
+  Photos without an embedded JPEG still have a card and an original link.
+- `metadata/cache.sqlite3` indexes the records for the whole archive. Each
+  import refreshes `index.html`, including previous cards. Failed imports are
+  reported on stderr and give a nonzero exit status. Check the results and
+  keep an independent backup before erasing a card.
+
+Use repeated `--meta KEY=VALUE` options on import for new photos. To change
+individual fields later, edit only the `custom` object in the corresponding
+JSON file. Rebuild the cache and sheet from the JSON files without the card
+or ExifTool using this command.
+
+```sh
+python3 phototek.py --rebuild ~/Pictures/Phototek
+```
+
+## Tests
+
+Run `python3 -m unittest -v` for offline tests. See [the sample instructions](samples/README.md)
+to enable the integration test with the three Leica M11 Monochrom DNGs.
+
+## License
+
+The Phototek code, templates, tests and documentation are licensed under the
+[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
+
+The three sample photographs, including their previews in the screenshot,
+are © Alexandre Dulaunoy and licensed under
+[CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
+Importing a photograph does not change its license.

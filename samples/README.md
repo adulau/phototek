@@ -1,2 +1,28 @@
-# Samples files for testing phototek
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+# Leica DNG integration test
 
+The [three sample photographs](https://foo.be/phototek/sample/), shown as
+resized previews in [the screenshot](contact-sheet.png), are © Alexandre Dulaunoy
+and licensed under [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
+
+From the repository root, download the samples into a separate directory.
+Allow about 400 MiB for the samples and temporary archive.
+Use Python 3.11+ and ExifTool as described in the [README](../README.md).
+
+```sh
+export PHOTOTEK_SAMPLES="$(mktemp -d)"
+for file in L1000713.DNG L1001035.DNG L1001082.DNG; do
+    curl -fsSL "https://foo.be/phototek/sample/$file" -o "$PHOTOTEK_SAMPLES/$file"
+done
+python3 -m unittest -v
+```
+
+The test imports that directory twice and verifies the dates, original bytes,
+camera and lens data, custom fields, JPEG credits and contact sheet links. The temporary
+archive is removed after the test. The downloaded files remain available for
+another run. To make a sheet you can browse, use a separate output directory.
+
+```sh
+python3 phototek.py "$PHOTOTEK_SAMPLES" ~/Pictures/Phototek-sample \
+    --author "Alexandre Dulaunoy" --license "CC BY-SA 4.0"
+```
