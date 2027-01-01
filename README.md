@@ -60,6 +60,12 @@ and the month menu shows matching pages with their individual counts. The first
 text search reads the other pages to index their metadata in memory, which can
 take a moment for a large collection. It does not load their photographs.
 
+The footer always shows totals for the whole archive. It counts indexed photos
+and distinct camera and lens names, excluding unknown equipment. The size
+includes only the archived originals. Hover over it for the exact byte count.
+If any originals are unavailable, the footer reports how many were excluded
+from the size calculation.
+
 Open **Metadata** on a card to browse the [grouped metadata table](samples/metadata.png).
 Use **Find a field or value** to narrow that table without changing the contact
 sheet filters. **JSON** still opens the original sidecar.

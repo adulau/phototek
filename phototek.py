@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 from contextlib import closing, contextmanager
@@ -292,6 +293,28 @@ def sheet_pages(db, split):
             number += 1
 
 
+def original_size(root, relative_path):
+    """Measure an archived original without reading its contents."""
+    try:
+        path = (root / relative_path).resolve(strict=True)
+        if path.is_relative_to(root):
+            info = path.stat()
+            if stat.S_ISREG(info.st_mode):
+                return info.st_size
+    except (OSError, RuntimeError):
+        pass  # Missing or inaccessible originals should not prevent a rebuild.
+    return None
+
+
+def format_size(size):
+    if size < 1024:
+        return f"{size} B"
+    for unit in ("KiB", "MiB", "GiB", "TiB", "PiB", "EiB"):
+        size /= 1024
+        if size < 1024 or unit == "EiB":
+            return f"{size:.1f} {unit}"
+
+
 def render_sheet(root, db):
     template = Path(__file__).with_name("contact_sheet.html").read_text(encoding="utf-8")
     template = template.replace("{{generated_date}}", date.today().isoformat())
@@ -300,10 +323,22 @@ def render_sheet(root, db):
     split = count > PAGE_SIZE
     folder = root / "metadata" / "sheets"
     pages = []
+    cameras, lenses = set(), set()
+    total_bytes = unavailable = 0
     with atomic_file(root / "index.html") as stream:
         stream.write(before.replace("{{count}}", str(count)).encode())
         for month, number, photos in sheet_pages(db, split):
             entries = [sheet_entry(photo, root) for photo in photos]
+            for photo, entry in zip(photos, entries):
+                if entry["camera"] != "Unknown camera":
+                    cameras.add(entry["camera"])
+                if entry["lens"] and entry["lens"] != "Unknown lens":
+                    lenses.add(entry["lens"])
+                size = original_size(root, photo["original"])
+                if size is None:
+                    unavailable += 1
+                else:
+                    total_bytes += size
             cards = "".join(card(photo, entry) for photo, entry in zip(photos, entries))
             key = f"{month}-{number}"
             if not pages:
@@ -314,6 +349,16 @@ def render_sheet(root, db):
                 with atomic_file(folder / f"{key}.js") as chunk:
                     chunk.write(f"document.currentScript.cards = {script_json(cards)};".encode())
             pages.append({"key": key, "month": month, "entries": entries})
+        totals = {
+            "photos": f"{count:,}",
+            "size": format_size(total_bytes),
+            "bytes": f"{total_bytes:,}",
+            "size_note": f"{unavailable:,} unavailable" if unavailable else "",
+            "cameras": f"{len(cameras):,}",
+            "lenses": f"{len(lenses):,}",
+        }
+        for key, value in totals.items():
+            after = after.replace("{{" + key + "}}", value)
         stream.write(after.replace("{{pages}}", script_json(pages)).encode())
 
 

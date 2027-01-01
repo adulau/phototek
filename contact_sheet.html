@@ -53,8 +53,18 @@
   .sheet-footer { justify-content: space-between; gap: .5rem 1rem; margin-top: 2.5rem;
                   padding-top: 1.25rem; color: #615f56 }
   .sheet-footer a:hover { text-decoration: underline }
+  .archive-stats { width: 100%; margin: 0 0 .75rem; padding-bottom: 1.25rem;
+                   border-bottom: 1px solid #cccac3; display: grid; grid-template-columns: repeat(4, 1fr) }
+  .archive-stats div + div { border-left: 1px solid #cccac3; padding-left: 2vw }
+  .archive-stats dt { font-size: .85rem }
+  .archive-stats dd { margin: .15rem 0 0; font-size: 1.4rem; color: #242421; font-variant-numeric: tabular-nums }
+  .archive-stats dd span { display: block; font-size: .8rem; color: #98311e }
+  @media (max-width: 640px) {
+    .archive-stats { grid-template-columns: repeat(2, 1fr); row-gap: 1rem }
+    .archive-stats div:nth-child(odd) { border: 0; padding: 0 }
+  }
   a { color: inherit; text-decoration: none }
-  footer a:first-child, a:hover, .metadata:hover { color: #ac321e }
+  footer a:first-of-type, a:hover, .metadata:hover { color: #ac321e }
   .metadata { margin-left: auto; height: auto; padding: 0; border: 0 }
   nav:not([hidden]) { display: flex; gap: .75rem; align-items: center; margin: -0.5rem 0 1.5rem }
   nav select { max-width: 22rem; margin: 0; flex: 1 }
@@ -128,6 +138,12 @@
 <!-- cards -->
 </main>
 <footer class="sheet-footer">
+  <dl class="archive-stats" aria-label="Archive totals">
+    <div><dt>Total photos</dt><dd>{{photos}}</dd></div>
+    <div><dt>Original size</dt><dd title="{{bytes}} bytes">{{size}}<span>{{size_note}}</span></dd></div>
+    <div><dt>Cameras</dt><dd>{{cameras}}</dd></div>
+    <div><dt>Lenses</dt><dd>{{lenses}}</dd></div>
+  </dl>
   <a href="https://github.com/adulau/phototek" target="_blank" rel="noopener noreferrer">
     Phototek on GitHub
     <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
