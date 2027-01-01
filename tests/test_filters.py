@@ -55,16 +55,16 @@ class SheetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             html = make_sheet(root, large=True)
-            self.assertIn("<dt>Total photos</dt><dd>126</dd>", html)
-            self.assertIn("<dt>Cameras</dt><dd>3</dd>", html)
-            self.assertIn("<dt>Lenses</dt><dd>4</dd>", html)
+            self.assertIn("Total photos<strong>126</strong>", html)
+            self.assertIn("Cameras<strong>3</strong>", html)
+            self.assertIn("Lenses<strong>4</strong>", html)
             self.assertIn(f'title="{126 * len(JPEG):,} bytes"', html)
             self.assertNotIn("1 unavailable", html)
 
             (root / "photos/0.jpg").rename(root / "previews/0.jpg")
             phototek.archive(None, root, {})
             rebuilt = (root / "index.html").read_text(encoding="utf-8")
-            self.assertIn("<dt>Total photos</dt><dd>126</dd>", rebuilt)
+            self.assertIn("Total photos<strong>126</strong>", rebuilt)
             self.assertIn(f'title="{125 * len(JPEG):,} bytes"', rebuilt)
             self.assertIn("1 unavailable", rebuilt)
 
@@ -75,8 +75,9 @@ class SheetTests(unittest.TestCase):
             phototek.archive(None, root, {})
             html = (root / "index.html").read_text(encoding="utf-8")
             for label in ("Total photos", "Cameras", "Lenses"):
-                self.assertIn(f"<dt>{label}</dt><dd>0</dd>", html)
-            self.assertIn('title="0 bytes">0 B', html)
+                self.assertIn(f"{label}<strong>0</strong>", html)
+            self.assertIn('title="0 bytes"', html)
+            self.assertIn("Original size<strong>0 B</strong>", html)
         self.assertEqual(phototek.format_size(1024), "1.0 KiB")
         self.assertEqual(phototek.format_size(193_843_200), "184.9 MiB")
         self.assertEqual(phototek.format_size(2**40), "1.0 TiB")
@@ -117,7 +118,7 @@ class BrowserTests(unittest.TestCase):
         playwright = self.enterContext(sync_playwright())
         browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
         self.addCleanup(browser.close)
-        self.page = browser.new_page(offline=True, timezone_id="Asia/Tokyo")
+        self.page = browser.new_page(offline=True, timezone_id="Asia/Tokyo", locale="en-US")
         self.page.set_default_timeout(5000)
 
     def test_offline_filters(self):
@@ -157,6 +158,72 @@ class BrowserTests(unittest.TestCase):
         # Serve generated files to the offline browser with no network or server.
         self.page.route("**/*", serve)
         self.page.goto("http://localhost/index.html")
+
+    def test_archive_breakdowns_span_pages_and_preserve_filters(self):
+        page = self.page
+        make_sheet(self.root, large=True)
+        self.open_sheet()
+        camera = page.get_by_role("combobox", name="Camera")
+        camera.select_option("C")
+        page.locator("#period").select_option("2")
+        page.locator("article h2", has_text="124.jpg").wait_for()
+        footer = page.get_by_role("contentinfo")
+        dialog = page.get_by_role("dialog", name="Archive statistics")
+
+        def counts():
+            return dialog.locator("tbody tr").evaluate_all(
+                "rows => rows.map(row => [row.cells[0].textContent, Number(row.cells[1].textContent)])")
+
+        footer.get_by_role("button", name="Total photos").press("Enter")
+        self.assertEqual(counts(), [["2025", 4], ["2024", 122]])
+        dialog.get_by_role("button", name="Month").click()
+        months = [["January 2025", 4], ["December 2024", 121], ["September 2024", 1]]
+        self.assertEqual(counts(), months)
+        self.assertEqual(dialog.locator("tbody tr").nth(1).locator("td").last.inner_text(),
+                         phototek.format_size(121 * len(JPEG)))
+        page.keyboard.press("Escape")
+        footer.get_by_role("button", name="Original size").click()
+        self.assertEqual(counts(), months)
+        dialog.get_by_role("button", name="Close").click()
+        footer.get_by_role("button", name="Cameras").click()
+        self.assertEqual(counts(), [["C", 122], ["A & B", 2], ["Old camera", 1], ["Unknown camera", 1]])
+        dialog.get_by_role("button", name="Close").click()
+        footer.get_by_role("button", name="Lenses").click()
+        self.assertEqual(counts(), [["85 mm", 121], ["50 mm", 2], ["35 mm", 1],
+                                    ['35" lens', 1], ["Unknown lens", 1]])
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        self.assertEqual(camera.input_value(), "C")
+        self.assertEqual(page.locator("#period").input_value(), "2")
+        self.assertEqual(page.locator("article:visible h2").all_text_contents(), ["124.jpg"])
+
+    def test_breakdowns_on_one_sheet_with_missing_original(self):
+        page = self.page
+        make_sheet(self.root)
+        path = self.root / "metadata" / f"{3:064x}.json"
+        photo = json.loads(path.read_text())
+        photo["taken_at"] = "2024-01-03T23:59:59"
+        path.write_text(json.dumps(photo))
+        (self.root / "photos/0.jpg").rename(self.root / "previews/0.jpg")
+        phototek.archive(None, self.root, {})
+        self.open_sheet()
+        page.get_by_role("button", name="Original size").click()
+        dialog = page.get_by_role("dialog", name="Archive statistics")
+        self.assertEqual(dialog.locator("tbody th").all_text_contents(), ["January 2025", "January 2024"])
+        self.assertEqual(dialog.locator("tbody td:first-of-type").all_text_contents(), ["3", "1"])
+        sizes = dialog.locator("tbody td:last-of-type")
+        self.assertIn(phototek.format_size(2 * len(JPEG)), sizes.first.inner_text())
+        self.assertEqual(sizes.last.inner_text(), phototek.format_size(len(JPEG)))
+        self.assertEqual(dialog.locator("tbody .size-note").inner_text(), "1 unavailable")
+
+    def test_empty_archive_breakdown(self):
+        (self.root / "metadata").mkdir()
+        phototek.archive(None, self.root, {})
+        self.open_sheet()
+        self.page.get_by_role("button", name="Cameras").click()
+        dialog = self.page.get_by_role("dialog", name="Archive statistics")
+        self.assertTrue(dialog.get_by_text("No photos in this archive.").is_visible())
+        self.assertTrue(dialog.locator("table").is_hidden())
 
     def test_viewer_follows_filtered_matches_across_months(self):
         page = self.page
@@ -224,7 +291,7 @@ class BrowserTests(unittest.TestCase):
         make_sheet(self.root, large=True)
         self.open_sheet()
         self.assertEqual(page.locator("#period optgroup").count(), 2)
-        stats = page.get_by_role("contentinfo").locator("dd")
+        stats = page.get_by_role("contentinfo").locator("strong")
         totals = stats.all_text_contents()
         self.assertEqual(totals, ["126", "19.6 KiB", "3", "4"])
         page.locator("#older").click()
