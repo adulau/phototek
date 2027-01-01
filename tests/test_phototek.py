@@ -66,7 +66,7 @@ class ArchiveTests(unittest.TestCase):
             directory = self.card / folder
             directory.mkdir()
             (directory / "L0001.DNG").write_text(folder)
-        (self.card / "other.jpg").write_bytes(b"ignored")
+        (self.card / "other.png").write_bytes(b"ignored")
         self.run_import({"trip": "first"})
         self.run_import({"trip": "second"})
         copies = list((self.output / "2025/03/04").glob("*_L0001.DNG"))

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Phototek
 
-Phototek copies DNG photographs from a camera card or directory into a dated
+Phototek copies DNG and JPEG photographs from a camera card or directory into a dated
 archive and builds a static, searchable contact sheet. It leaves the card alone.
 
 ![Phototek contact sheet with three black-and-white Leica photographs of a man in a hat, a woman on an escalator, and a misty lakeshore](samples/contact-sheet.png)
@@ -24,9 +24,13 @@ python3 phototek.py /media/LEICA/DCIM ~/Pictures/Phototek \
     --meta "collection=Street photography" --meta "city=Brussels"
 ```
 
+The same command works for JPEG-only cards and mixed DNG/JPEG cards from
+different cameras. A pair such as `IMG_0001.DNG` and `IMG_0001.JPG` gets two
+separate cards on the sheet.
+
 Open `~/Pictures/Phototek/index.html` in a browser. Search by date, filename,
-camera or metadata. Click a preview for the embedded JPEG, **Original** for the
-DNG, **JSON** for its sidecar or **Metadata** for the full record. The sheet
+camera or metadata. Click a preview to view the JPEG, **Original** for the
+archived file, **JSON** for its sidecar or **Metadata** for the full record. The sheet
 uses relative links and needs no server. You can move the archive as a unit.
 
 ### Photographer, license and lens
@@ -43,7 +47,7 @@ These options also fill blank credits on repeat imports. Existing credits take
 precedence. Phototek records the resolved values in JSON and SQLite, displays
 them on the sheet and writes them to the generated JPEG previews (EXIF Artist,
 XMP Creator and XMP UsageTerms). A license URL also sets XMP cc:License.
-The archived DNG and its original tags stay unchanged.
+The archived originals and their tags stay unchanged.
 
 Each card shows the lens model when available, focal length, aperture, shutter
 speed and ISO. Phototek uses EXIF ApertureValue when FNumber is absent. On
@@ -52,7 +56,7 @@ for additional lens details, including manufacturer and lens specifications.
 
 ## How the archive works
 
-- Phototek scans subdirectories for `.dng` files, ignoring case and skipping
+- Phototek scans subdirectories for `.dng`, `.jpg` and `.jpeg` files, ignoring case and skipping
   symlinks. It uses the camera's `DateTimeOriginal`, falling back to `CreateDate`
   and finally the file's modification time in local time.
 - Originals go under `YYYY/MM/DD/`. The first 16 hexadecimal characters of
@@ -64,8 +68,11 @@ for additional lens details, including manufacturer and lens specifications.
   checksum, custom fields and tags reported by ExifTool, including EXIF and
   maker notes. Binary payloads stay in the original. Keep this data private
   if it includes GPS coordinates or camera serial numbers.
-- `previews/<sha256>.jpg` comes from the DNG. Phototek does no RAW development.
-  Photos without an embedded JPEG still have a card and an original link.
+- For DNGs, Phototek extracts the embedded JPEG to `previews/<sha256>.jpg`.
+  DNGs without an embedded JPEG still have a card and an original link.
+- For JPEGs, the sheet loads the full-resolution archive file as you scroll.
+  If you add missing credits, Phototek writes a separate full-resolution JPEG
+  under `previews/` with the added metadata and no image recompression.
 - `metadata/cache.sqlite3` indexes the records for the whole archive. Each
   import refreshes `index.html`, including previous cards. Failed imports are
   reported on stderr and give a nonzero exit status. Check the results and
@@ -82,7 +89,8 @@ python3 phototek.py --rebuild ~/Pictures/Phototek
 
 ## Tests
 
-Run `python3 -m unittest -v` for offline tests. See [the sample instructions](samples/README.md)
+Run `python3 -m unittest -v` for offline tests, including JPEG imports with
+ExifTool. See [the sample instructions](samples/README.md)
 to enable the integration test with the three Leica M11 Monochrom DNGs.
 
 ## License
