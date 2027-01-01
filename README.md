@@ -28,10 +28,20 @@ The same command works for JPEG-only cards and mixed DNG/JPEG cards from
 different cameras. A pair such as `IMG_0001.DNG` and `IMG_0001.JPG` gets two
 separate cards on the sheet.
 
-Open `~/Pictures/Phototek/index.html` in a browser. Click a preview to view the
-JPEG, **Original** for the archived file, **JSON** for its sidecar or
+Open `~/Pictures/Phototek/index.html` in a browser. Click a photo to open the
+[full-screen viewer](samples/viewer.png), **Original** for the archived file, **JSON** for its sidecar or
 **Metadata** for the full record. The sheet uses relative links and needs no
 server. You can move the archive as a unit.
+
+### Browse photos full screen
+
+Use **←** and **→** or the on-screen arrows to move through the filtered photos
+in contact sheet order, even across months. The counter excludes DNGs without
+a preview. Navigation stops at the first and last photo.
+
+Press **Esc** or click **×** to return to the same page with your search and
+filters intact. If the browser blocks full-screen mode, the viewer fills the
+browser window instead.
 
 ### Filter the contact sheet
 

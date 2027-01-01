@@ -205,31 +205,36 @@ def cache_photo(db, photo):
     )
 
 
-def filter_fields(photo):
+def sheet_entry(photo, root):
+    """Keep enough information to view a match without loading its month."""
     tags = photo["tags"]
+    jpeg = tags.get("File:FileType") == "JPEG"
+    preview = f"previews/{photo['sha256']}.jpg"
+    if not (root / preview).is_file():
+        preview = quote(photo["original"]) if jpeg else ""
+    # Standalone JPEGs retain EXIF orientation, which the browser applies.
+    orientation = 1 if jpeg else tags.get("IFD0:Orientation", 1)
     return {
+        "filename": photo["filename"],
+        "preview": preview,
+        "rotation": {3: 180, 6: 90, 8: -90}.get(orientation, 0),
         "date": photo["taken_at"][:10],
         "camera": first_tag(tags, "IFD0:Model", "IFD0:Make") or "Unknown camera",
         "lens": first_tag(tags, "ExifIFD:LensModel", "Composite:LensID", "ExifIFD:LensInfo"),
     }
 
 
-def card(photo, root, entry):
+def card(photo, entry):
     digest = photo["sha256"]
     name = escape(photo["filename"])
-    preview = f"previews/{digest}.jpg"
+    preview = entry["preview"]
     image = "No embedded preview"
     tags = photo["tags"]
-    jpeg = tags.get("File:FileType") == "JPEG"
-    if jpeg and not (root / preview).is_file():
-        preview = quote(photo["original"])
-    if jpeg or (root / preview).is_file():
-        # A standalone JPEG retains EXIF orientation, which the browser applies.
-        orientation = 1 if jpeg else tags.get("IFD0:Orientation", 1)
-        rotation = {3: 180, 6: 90, 8: -90}.get(orientation, 0)
+    if preview:
+        rotation = entry["rotation"]
         layout = "portrait" if abs(rotation) == 90 else "landscape"
         image = (
-            f'<a href="{preview}"><img loading="lazy" alt="Preview of {name}" '
+            f'<a href="{preview}" aria-haspopup="dialog"><img loading="lazy" alt="Preview of {name}" '
             f'class="{layout}" style="transform:rotate({rotation}deg)" src="{preview}"></a>'
         )
 
@@ -297,8 +302,8 @@ def render_sheet(root, db):
     with atomic_file(root / "index.html") as stream:
         stream.write(before.replace("{{count}}", str(count)).encode())
         for month, number, photos in sheet_pages(db, split):
-            entries = [filter_fields(photo) for photo in photos]
-            cards = "".join(card(photo, root, entry) for photo, entry in zip(photos, entries))
+            entries = [sheet_entry(photo, root) for photo in photos]
+            cards = "".join(card(photo, entry) for photo, entry in zip(photos, entries))
             key = f"{month}-{number}"
             if not pages:
                 stream.write(cards.encode())
