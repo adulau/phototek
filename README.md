@@ -74,8 +74,13 @@ and template. No photos need to be reimported.
 Click any footer total to open the [statistics table](samples/breakdown.png).
 Choose **Camera**, **Lens**, **Year** or **Month** to see how many photos are in
 each group and how much space their originals use. Each month has a single row,
-even when it spans several pages. The table covers the whole archive. Press
-**Esc** or **Close** to return to the same page with your filters intact.
+even when it spans several pages. The table covers the whole archive.
+
+Click anywhere in a row or focus its label and press **Enter** to see those
+photos. This replaces the previous search and filters so the number of matches
+agrees with the row. Year and month rows fill in both date fields. Choose
+**All photos** to clear the filters, or press **Esc** or **Close** to return
+to the same page with your filters intact.
 
 The footer counts distinct known cameras and lenses by name. The table also
 includes photos with unknown equipment so the counts add up. Hover over
