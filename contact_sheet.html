@@ -42,8 +42,9 @@
   article { min-width: 0; overflow-wrap: anywhere }
   .frame { background: #1b1b19; color: white; aspect-ratio: 3/2; display: grid; place-items: center;
            overflow: hidden; margin-bottom: 1rem; position: relative }
-  .frame a, img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
-  img.portrait { width: 66.6667%; height: 150%; left: 16.6667%; top: -25% }
+  .frame a, .frame img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+  .frame a { cursor: zoom-in }
+  .frame img.portrait { width: 66.6667%; height: 150%; left: 16.6667%; top: -25% }
   time, .settings { font: 13px/1.8 monospace; color: #615f56; white-space: pre-wrap }
   h2 { margin: .15rem 0; letter-spacing: -.03em; font-size: 1.2rem }
   .custom { margin: .8rem 0; font-size: .9rem }
@@ -74,6 +75,29 @@
     nav select { order: -1; flex-basis: 100%; max-width: none }
     nav button { flex: 1 }
   }
+  html:has(#viewer[open]) { overflow: hidden }
+  #viewer { width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0;
+            overflow: hidden; background: #10100f; color: white; --gap: clamp(.5rem, 2vw, 2rem) }
+  #viewer img { position: absolute; top: 50%; left: 50%; translate: -50% -50%;
+                width: 100%; height: 100%; object-fit: contain }
+  #viewer img.portrait { width: 100vh; width: 100dvh; height: 100vw }
+  #viewer button { position: absolute; width: 3rem; height: 3rem; display: grid; place-items: center;
+                   background: #10100fb3; color: white; border: 1px solid #ffffff50; border-radius: 50% }
+  #viewer button:enabled:hover, #viewer button:focus-visible { background: white; color: #10100f }
+  #viewer svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2 }
+  #closeViewer { top: var(--gap); right: var(--gap) }
+  #previous, #next { top: 50%; translate: 0 -50% }
+  #previous { left: var(--gap) }
+  #next { right: var(--gap) }
+  #caption { position: absolute; inset: auto 0 0; display: flex; gap: .75rem; align-items: end;
+             justify-content: space-between; padding: 3rem var(--gap) var(--gap);
+             background: linear-gradient(transparent, #000c); text-shadow: 0 1px 3px black }
+  #caption div { min-width: 0 }
+  #caption strong, #equipment { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  #equipment { color: #ecece8; font-size: .85rem }
+  #position { flex-shrink: 0; font: 14px monospace }
+  #previewError { margin: 0; position: absolute; top: 50%; translate: 0 -50%; width: 100%;
+                  padding: 0 4rem; text-align: center }
 </style>
 </head>
 <body>
@@ -100,7 +124,7 @@
 <main>
 <!-- cards -->
 </main>
-<dialog aria-labelledby="filename">
+<dialog id="metadata" aria-labelledby="filename">
   <div class="dialog-heading">
     <h2 id="filename"></h2>
     <button autofocus>Close</button>
@@ -108,6 +132,23 @@
   </div>
   <p hidden id="noFields" role="status">No matching fields.</p>
   <table aria-label="Photo metadata"><colgroup><col style="width:38%"><col></colgroup></table>
+</dialog>
+<dialog id="viewer" aria-label="Photo viewer">
+  <img alt="">
+  <p hidden id="previewError" role="status">Unable to load this photo.</p>
+  <div id="caption" aria-live="polite" aria-atomic="true">
+    <div><strong></strong><span id="equipment"></span></div>
+    <span id="position"></span>
+  </div>
+  <button id="closeViewer" autofocus aria-label="Close viewer" title="Close (Esc)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19"/></svg>
+  </button>
+  <button id="previous" aria-label="Previous photo" aria-keyshortcuts="ArrowLeft" title="Previous (←)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4L7 12L15 20"/></svg>
+  </button>
+  <button id="next" aria-label="Next photo" aria-keyshortcuts="ArrowRight" title="Next (→)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L17 12L9 20"/></svg>
+  </button>
 </dialog>
 <script>
   const pages = {{pages}};
@@ -216,6 +257,7 @@
     const active = text || start.value || end.value || camera.value || lens.value;
     nav.hidden = true;
     if (text && !pages.every(page => page.text)) {
+      main.hidden = true;
       showMessage("Preparing search across all months…");
       try {
         indexing ??= indexText();
@@ -266,7 +308,76 @@
   form.querySelector(".filters").hidden = false;
   filterPhotos();
 
-  const dialog = document.querySelector("dialog");
+  const viewer = document.getElementById("viewer");
+  const image = viewer.querySelector("img");
+  const previewError = document.getElementById("previewError");
+  const previous = document.getElementById("previous");
+  const next = document.getElementById("next");
+  let photos = [];
+  let index = 0;
+  let ownsFullscreen = false;
+
+  function viewPhoto(i) {
+    if (i < 0 || i >= photos.length) return;
+    index = i;
+    const photo = photos[i];
+    previous.disabled = i === 0;
+    next.disabled = i === photos.length - 1;
+    viewer.querySelector("strong").textContent = photo.filename;
+    document.getElementById("equipment").textContent =
+      [photo.date, photo.camera, photo.lens].filter(Boolean).join(" · ");
+    document.getElementById("position").textContent = (i + 1) + " / " + photos.length;
+    previewError.hidden = true;
+    image.hidden = false;
+    image.alt = photo.filename;
+    image.classList.toggle("portrait", Math.abs(photo.rotation) === 90);
+    image.style.transform = "rotate(" + photo.rotation + "deg)";
+    image.src = photo.preview;
+  }
+
+  main.addEventListener("click", event => {
+    const link = event.target.closest(".frame a");
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const card = link.closest("article");
+    const selected = current.entries[Array.from(main.children).indexOf(card)];
+    // Keep the grid, filters and scroll position intact even across month boundaries.
+    photos = pages.flatMap(page =>
+      page.entries.filter((entry, i) => page.matches[i] && entry.preview));
+    viewPhoto(photos.indexOf(selected));
+    viewer.showModal();
+    if (document.fullscreenEnabled && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().then(() => {
+        if (viewer.open) ownsFullscreen = true;
+        else document.exitFullscreen();
+      }).catch(() => { /* The dialog still fills the viewport. */ });
+    }
+  });
+  image.onerror = () => {
+    image.hidden = true;
+    previewError.hidden = false;
+  };
+  previous.onclick = () => viewPhoto(index - 1);
+  next.onclick = () => viewPhoto(index + 1);
+  document.addEventListener("keydown", event => {
+    if (!viewer.open || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      viewPhoto(index + (event.key === "ArrowLeft" ? -1 : 1));
+    }
+  });
+  document.getElementById("closeViewer").onclick = () => viewer.close();
+  document.addEventListener("fullscreenchange", () => {
+    if (ownsFullscreen && !document.fullscreenElement) viewer.close();
+  });
+  viewer.onclose = () => {
+    if (ownsFullscreen && document.fullscreenElement) document.exitFullscreen();
+    ownsFullscreen = false;
+    photos = [];
+    image.removeAttribute("src");
+  };
+
+  const dialog = document.getElementById("metadata");
   const table = dialog.querySelector("table");
   const find = dialog.querySelector("input");
   const noFields = document.getElementById("noFields");

@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import phototek
+from tests.test_jpeg import JPEG
 
 try:
     from playwright.sync_api import sync_playwright
@@ -35,7 +36,8 @@ def make_sheet(root, large=False):
             "date_source": "mtime",
             "tags": {"File:FileType": "JPEG", "IFD0:Model": camera, "ExifIFD:LensModel": lens,
                      "ExifIFD:Comment": "Late summer" if day == "2024-09-10" else ""},
-            "custom": {"city": "Paris" if i else "Brussels", "note": "</script><b>test</b>"},
+            "custom": {"city": "Paris" if i else "Brussels", "note": "</script><b>test</b>",
+                       "trip": "Coast" if i in (0, 2, 124, 125) else "Mountains"},
             "author": "",
             "license": "",
         }
@@ -96,20 +98,85 @@ class BrowserTests(unittest.TestCase):
         lens.select_option("Unknown lens")
         self.assertEqual(visible.all_text_contents(), ["3.jpg"])
 
-    def test_month_navigation_global_search_and_metadata(self):
-        page = self.page
-        make_sheet(self.root, large=True)
-
+    def open_sheet(self):
         def serve(route):
             path = self.root / urlsplit(route.request.url).path.lstrip("/")
-            if path.is_file():
+            if path.suffix == ".jpg":
+                route.fulfill(body=JPEG, content_type="image/jpeg")
+            elif path.is_file():
                 route.fulfill(path=path)
             else:
                 route.abort()
 
         # Serve generated files to the offline browser with no network or server.
-        page.route("**/*", serve)
-        page.goto("http://localhost/index.html")
+        self.page.route("**/*", serve)
+        self.page.goto("http://localhost/index.html")
+
+    def test_viewer_follows_filtered_matches_across_months(self):
+        page = self.page
+        make_sheet(self.root, large=True)
+        self.open_sheet()
+        page.get_by_label("From").fill("2024-12-01")
+        page.get_by_label("To", exact=True).fill("2025-01-02")
+        page.get_by_role("combobox", name="Camera").select_option("C")
+        search = page.get_by_role("searchbox", name="Search photos")
+        search.fill("Coast")
+        page.get_by_text("2 / 126", exact=True).wait_for()
+        first = page.locator("article:visible .frame a")
+        first.click()
+        viewer = page.get_by_role("dialog", name="Photo viewer")
+        self.assertEqual(viewer.locator("strong").inner_text(), "2.jpg")
+        self.assertTrue(viewer.get_by_label("Previous photo").is_disabled())
+        page.keyboard.press("ArrowRight")
+        self.assertEqual(viewer.locator("strong").inner_text(), "124.jpg")
+        self.assertTrue(viewer.get_by_label("Next photo").is_disabled())
+        self.assertEqual(viewer.locator("#position").inner_text(), "2 / 2")
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(viewer.locator("strong").inner_text(), "2.jpg")
+        viewer.get_by_label("Next photo").click()
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(viewer.locator("strong").inner_text(), "2.jpg")
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Escape")
+        viewer.wait_for(state="hidden")
+        self.assertEqual(search.input_value(), "Coast")
+        self.assertEqual(page.locator("#period").input_value(), "0")
+        self.assertEqual(page.locator("article:visible h2").all_text_contents(), ["2.jpg"])
+        self.assertTrue(first.evaluate("link => document.activeElement === link"))
+        page.get_by_role("combobox", name="Lens").select_option("85 mm")
+        page.locator("article:visible .frame a").click()
+        self.assertEqual(viewer.locator("strong").inner_text(), "124.jpg")
+        self.assertEqual(viewer.locator("#position").inner_text(), "1 / 1")
+        viewer.get_by_label("Close viewer").click()
+        self.assertEqual(page.locator("#period").input_value(), "2")
+        self.assertEqual(page.get_by_role("combobox", name="Lens").input_value(), "85 mm")
+
+    def test_viewer_without_fullscreen_api_skips_missing_previews(self):
+        page = self.page
+        make_sheet(self.root)
+        path = self.root / "metadata" / f"{1:064x}.json"
+        photo = json.loads(path.read_text())
+        photo["tags"]["File:FileType"] = "DNG"
+        path.write_text(json.dumps(photo))
+        phototek.archive(None, self.root, {})
+        page.add_init_script('Object.defineProperty(document, "fullscreenEnabled", {value: false})')
+        page.set_viewport_size({"width": 375, "height": 800})
+        self.open_sheet()
+        page.locator(".frame a").first.click()
+        viewer = page.locator("#viewer")
+        self.assertEqual(viewer.bounding_box(), {"x": 0, "y": 0, "width": 375, "height": 800})
+        self.assertEqual(viewer.locator("#position").inner_text(), "1 / 3")
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowRight")
+        self.assertEqual(viewer.locator("strong").inner_text(), "0.jpg")
+        page.wait_for_function('document.querySelector("#viewer img").naturalWidth === 12')
+        viewer.get_by_label("Close viewer").click()
+        self.assertEqual(page.locator("article:visible").count(), 4)
+
+    def test_month_navigation_global_search_and_metadata(self):
+        page = self.page
+        make_sheet(self.root, large=True)
+        self.open_sheet()
         self.assertEqual(page.locator("#period optgroup").count(), 2)
         page.locator("#older").click()
         page.wait_for_function("document.querySelectorAll('article').length === 120")
