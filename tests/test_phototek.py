@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+import io
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing, redirect_stderr, redirect_stdout
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+import phototek
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.card = Path(temp.name) / "card"
+        self.card.mkdir()
+        self.output = Path(temp.name) / "archive"
+        self.metadata = self.output / "metadata"
+        self.tags = {
+            "ExifIFD:Copy1:DateTimeOriginal": "2025:03:04 15:06:07",
+            "IFD0:Model": "Camera & lens",
+        }
+
+    def run_import(self, custom=None, expected=0, **credits):
+        with (
+            patch("phototek.shutil.which", return_value="exiftool"),
+            patch("phototek.read_tags", return_value=self.tags),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            result = phototek.archive(self.card, self.output, custom or {}, **credits)
+        self.assertEqual(result, expected, errors.getvalue())
+        return errors.getvalue()
+
+    def test_embedded_credits_take_precedence(self):
+        (self.card / "photo.dng").touch()
+        self.tags.update({
+            "IFD0:Artist": " ",
+            "XMP-dc:Creator": ["Alice", "Bob"],
+            "XMP-xmpRights:UsageTerms": "All rights reserved",
+        })
+        self.run_import(author="Fallback", license_text="Other terms")
+        record = json.loads(next(self.metadata.glob("*.json")).read_text())
+        self.assertEqual(record["author"], "Alice, Bob")
+        self.assertEqual(record["license"], "All rights reserved")
+        self.assertEqual(record["tags"], self.tags)
+
+    def test_fill_only_missing_credits_on_repeat_import(self):
+        (self.card / "photo.dng").touch()
+        self.tags["IFD0:Artist"] = "Camera artist"
+        self.run_import()
+        self.run_import(author="Fallback", license_text="CC BY-SA 4.0")
+        self.run_import(license_text="Other terms")
+        sheet = (self.output / "index.html").read_text()
+        self.assertIn("Camera artist · CC BY-SA 4.0", sheet)
+
+    def test_same_filename_different_contents_and_repeat_import(self):
+        for folder in ("a", "b"):
+            directory = self.card / folder
+            directory.mkdir()
+            (directory / "L0001.DNG").write_text(folder)
+        (self.card / "other.jpg").write_bytes(b"ignored")
+        self.run_import({"trip": "first"})
+        self.run_import({"trip": "second"})
+        copies = list((self.output / "2025/03/04").glob("*_L0001.DNG"))
+        self.assertEqual(len(copies), 2)
+        self.assertEqual({p.read_text() for p in copies}, {"a", "b"})
+        for path in copies:
+            self.assertTrue(path.name.startswith(phototek.sha256(path)[:16]))
+        records = list(self.metadata.glob("*.json"))
+        self.assertEqual(len(records), 2)
+        for record in records:
+            self.assertEqual(json.loads(record.read_text())["custom"]["trip"], "first")
+
+    def test_incremental_import_escape_and_rebuild(self):
+        photo = self.card / "a & #1.dng"
+        photo.write_bytes(b"one")
+        self.run_import({"title": "<script>unsafe</script>"})
+        record = next(self.metadata.glob("*.json"))
+        photo.unlink()
+        (self.card / "new.DnG").write_bytes(b"two")
+        self.run_import()
+        html = (self.output / "index.html").read_text()
+        self.assertIn("a%20%26%20%231.dng", html)
+        self.assertIn("Camera &amp; lens", html)
+        self.assertIn("&lt;script&gt;unsafe&lt;/script&gt;", html)
+        self.assertIn("No embedded preview", html)
+        self.assertIn("new.DnG", html)
+
+        data = json.loads(record.read_text())
+        data["custom"]["title"] = "Updated title"
+        record.write_text(json.dumps(data))
+        cache = self.metadata / "cache.sqlite3"
+        cache.unlink()
+        subprocess.run([sys.executable, phototek.__file__, "--rebuild", self.output], check=True)
+        self.assertIn("Updated title", (self.output / "index.html").read_text())
+        with closing(sqlite3.connect(cache)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM photos").fetchone()[0], 2)
+
+    def test_bad_file_does_not_prevent_later_imports(self):
+        (self.card / "bad.dng").touch()
+        (self.card / "good.dng").write_bytes(b"good")
+
+        def fake_tags(path, *_):
+            file_type = "DNG" if path.name == "good.dng" else "TXT"
+            return json.dumps([{"File:FileType": file_type}]).encode()
+
+        with (
+            patch("phototek.shutil.which", return_value="exiftool"),
+            patch("phototek.exiftool", side_effect=fake_tags),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            self.assertEqual(phototek.archive(self.card, self.output, {}), 1)
+        self.assertIn("not a DNG file", errors.getvalue())
+        self.assertEqual([p.read_bytes() for p in self.output.rglob("*.dng")], [b"good"])
+
+    def test_conflicting_destination_is_untouched(self):
+        source = self.card / "photo.dng"
+        source.write_bytes(b"original")
+        self.run_import()
+        dest = next(self.output.rglob("*.dng"))
+        dest.write_bytes(b"different")
+        self.assertIn("refusing to overwrite", self.run_import(expected=1))
+        self.assertEqual(dest.read_bytes(), b"different")
+        self.assertEqual(source.read_bytes(), b"original")
+
+    def test_invalid_date_uses_source_modification_time(self):
+        path = self.card / "photo.dng"
+        path.touch()
+        self.tags["ExifIFD:Copy1:DateTimeOriginal"] = "0000:00:00 00:00:00"
+        self.assertEqual(phototek.capture_time(self.tags, path),
+                         (datetime.fromtimestamp(path.stat().st_mtime), "mtime"))
+
+    def test_reject_overlap_and_unrelated_index(self):
+        self.output = self.card / "subdir"
+        with self.assertRaisesRegex(ValueError, "separate"):
+            self.run_import()
+        self.output = self.card.parent / "other"
+        self.output.mkdir()
+        index = self.output / "index.html"
+        index.write_text("unrelated")
+        with self.assertRaisesRegex(ValueError, "unrelated"):
+            self.run_import()
+        self.assertEqual(index.read_text(), "unrelated")
+
+
+@unittest.skipUnless(os.environ.get("PHOTOTEK_SAMPLES"), "see samples/README.md")
+class LeicaTests(unittest.TestCase):
+    def test_real_dngs(self):
+        samples = Path(os.environ["PHOTOTEK_SAMPLES"]).resolve()
+        expected = {
+            "L1000713.DNG": "2026/11/21",
+            "L1001035.DNG": "2026/12/28",
+            "L1001082.DNG": "2026/12/29",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "archive"
+            hashes = {name: phototek.sha256(samples / name) for name in expected}
+            command = [
+                sys.executable, phototek.__file__, samples, output, "--meta", "set=Leica",
+                "--author", "Alexandre Dulaunoy", "--license", "CC BY-SA 4.0",
+            ]
+            for _ in range(2):
+                subprocess.run(command, check=True)
+            subprocess.run([sys.executable, phototek.__file__, "--rebuild", output], check=True)
+            sheet = (output / "index.html").read_text()
+            self.assertEqual(sheet.count("<article>"), 3)
+            self.assertEqual(sheet.count("Alexandre Dulaunoy · CC BY-SA 4.0"), 3)
+            self.assertEqual(sheet.count("<div>Apo-Summicron-M 1:2/50 ASPH.</div>"), 3)
+            for aperture in ("2.0", "3.4", "9.5"):
+                self.assertIn(f"ƒ/{aperture}", sheet)
+            for name, date in expected.items():
+                with self.subTest(name=name):
+                    digest = hashes[name]
+                    self.assertEqual(phototek.sha256(samples / name), digest)
+                    original = f"{date}/{digest[:16]}_{name}"
+                    self.assertEqual(phototek.sha256(output / original), digest)
+                    record = output / "metadata" / f"{digest}.json"
+                    data = json.loads(record.read_text())
+                    self.assertEqual(data["tags"]["IFD0:Model"], "LEICA M11 Monochrom")
+                    self.assertIn("DateTimeOriginal", data["date_source"])
+                    self.assertEqual(data["custom"], {"set": "Leica"})
+                    self.assertEqual(data["author"], "Alexandre Dulaunoy")
+                    self.assertEqual(data["license"], "CC BY-SA 4.0")
+                    preview = f"previews/{digest}.jpg"
+                    self.assertTrue((output / preview).read_bytes().startswith(b"\xff\xd8\xff"))
+                    tags = json.loads(subprocess.check_output([
+                        "exiftool", "-j", "-G1", "-Artist", "-Creator", "-UsageTerms",
+                        output / preview,
+                    ]))[0]
+                    self.assertEqual(tags["IFD0:Artist"], "Alexandre Dulaunoy")
+                    self.assertEqual(tags["XMP-dc:Creator"], "Alexandre Dulaunoy")
+                    self.assertEqual(tags["XMP-xmpRights:UsageTerms"], "CC BY-SA 4.0")
+                    for link in (preview, original, f"metadata/{digest}.json"):
+                        self.assertIn(link, sheet)
