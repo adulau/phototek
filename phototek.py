@@ -13,7 +13,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -294,6 +294,7 @@ def sheet_pages(db, split):
 
 def render_sheet(root, db):
     template = Path(__file__).with_name("contact_sheet.html").read_text(encoding="utf-8")
+    template = template.replace("{{generated_date}}", date.today().isoformat())
     before, after = template.split("<!-- cards -->")
     count = db.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
     split = count > PAGE_SIZE

@@ -50,6 +50,9 @@
   .custom { margin: .8rem 0; font-size: .9rem }
   .custom b { margin-right: .4rem }
   footer { border-top: 1px solid #cccac3; padding-top: .75rem; font-size: .9rem; font-weight: 600 }
+  .sheet-footer { justify-content: space-between; gap: .5rem 1rem; margin-top: 2.5rem;
+                  padding-top: 1.25rem; color: #615f56 }
+  .sheet-footer a:hover { text-decoration: underline }
   a { color: inherit; text-decoration: none }
   footer a:first-child, a:hover, .metadata:hover { color: #ac321e }
   .metadata { margin-left: auto; height: auto; padding: 0; border: 0 }
@@ -124,6 +127,14 @@
 <main>
 <!-- cards -->
 </main>
+<footer class="sheet-footer">
+  <a href="https://github.com/adulau/phototek" target="_blank" rel="noopener noreferrer">
+    Phototek on GitHub
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
+         stroke-width="1.5"><path d="M2 10L10 2M3 2H10V9"/></svg>
+  </a>
+  <span>Generated on <time datetime="{{generated_date}}">{{generated_date}}</time></span>
+</footer>
 <dialog id="metadata" aria-labelledby="filename">
   <div class="dialog-heading">
     <h2 id="filename"></h2>
