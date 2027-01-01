@@ -104,6 +104,21 @@ class ArchiveTests(unittest.TestCase):
         with closing(sqlite3.connect(cache)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM photos").fetchone()[0], 2)
 
+    def test_theme_default_on_import_and_cli_rebuild(self):
+        self.run_import()
+        index = self.output / "index.html"
+        self.assertIn('<option value="classic" selected>', index.read_text())
+        command = [sys.executable, phototek.__file__, "--rebuild", self.output, "--theme"]
+        subprocess.run([*command, "dark"], check=True)
+        dark = index.read_text()
+        self.assertIn('<option value="dark" selected>', dark)
+        self.assertIn('<style data-theme="dark" media="all">', dark)
+        self.assertIn("color-scheme: dark", dark)
+        result = subprocess.run([*command, "../missing"], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid choice", result.stderr)
+        self.assertEqual(index.read_text(), dark)
+
     def test_bad_file_does_not_prevent_later_imports(self):
         (self.card / "bad.dng").touch()
         (self.card / "good.dng").write_bytes(b"good")

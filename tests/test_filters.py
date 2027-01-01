@@ -159,6 +159,51 @@ class BrowserTests(unittest.TestCase):
         self.page.route("**/*", serve)
         self.page.goto("http://localhost/index.html")
 
+    def test_offline_theme_switch_preserves_filters_and_survives_reload(self):
+        page = self.page
+        make_sheet(self.root, large=True)
+        self.open_sheet()
+        picker = page.get_by_role("combobox", name="Theme")
+        self.assertEqual(picker.input_value(), "classic")
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "light")
+        camera = page.get_by_role("combobox", name="Camera")
+        camera.select_option("C")
+        page.locator("#period").select_option("2")
+        page.locator("article h2", has_text="124.jpg").wait_for()
+        picker.select_option("dark")
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "dark")
+        self.assertEqual(camera.input_value(), "C")
+        self.assertEqual(page.locator("#period").input_value(), "2")
+        self.assertEqual(page.locator("article:visible h2").all_text_contents(), ["124.jpg"])
+        page.get_by_role("button", name="Clear filters").click()
+        self.assertEqual(picker.input_value(), "dark")
+        page.reload()
+        self.assertEqual(picker.input_value(), "dark")
+        picker.select_option("classic")
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "light")
+
+    def test_custom_theme_is_embedded_and_switches_without_storage(self):
+        make_sheet(self.root)
+        with tempfile.TemporaryDirectory() as temp:
+            themes = Path(temp)
+            shutil.copy(phototek.THEME_DIR / "classic.css", themes)
+            (themes / "ocean-blue.css").write_text(
+                ':root { --background: #123456 } header { font-weight: 500 } /* </style> */')
+            with patch("phototek.THEME_DIR", themes):
+                phototek.archive(None, self.root, {}, theme="ocean-blue")
+
+        page = self.page
+        page.add_init_script('Object.defineProperty(window, "localStorage", {get() { throw Error(); }})')
+        self.open_sheet()
+        picker = page.get_by_role("combobox", name="Theme")
+        self.assertEqual(picker.locator("option").all_text_contents(), ["Classic", "Ocean Blue"])
+        self.assertEqual(picker.input_value(), "ocean-blue")
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).backgroundColor"), "rgb(18, 52, 86)")
+        picker.select_option("classic")
+        self.assertNotEqual(page.evaluate("getComputedStyle(document.body).backgroundColor"), "rgb(18, 52, 86)")
+        picker.select_option("ocean-blue")
+        self.assertEqual(page.locator("header").evaluate("el => getComputedStyle(el).fontWeight"), "500")
+
     def test_archive_breakdowns_span_pages_and_preserve_filters(self):
         page = self.page
         make_sheet(self.root, large=True)

@@ -6,138 +6,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Contact sheet · Phototek</title>
-<style>
-  * { box-sizing: border-box }
-  body { margin: 0 auto; max-width: 1680px; padding: 0 4vw 4rem; color: #242421;
-         background: #f7f6f2; font: 15px/1.5 system-ui, sans-serif }
-  header, .heading, footer { display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap }
-  header { gap: .55rem; padding: 1.6rem 0; border-bottom: 1px solid #cccac3;
-           font-size: 1.35rem; font-weight: 750; letter-spacing: -.05em }
-  header::before { content: ""; width: 1em; height: 1em; background: #c43921; border-radius: 50% }
-  form { margin: 1.8rem 0 }
-  .heading { justify-content: space-between }
-  h1 { font: 400 clamp(2rem,4vw,3.3rem)/1.1 Georgia,serif; margin: 0; letter-spacing: -.04em }
-  small { font: 15px monospace; vertical-align: middle; color: #726f66; letter-spacing: 0 }
-  .filters:not([hidden]) { display: grid; gap: 1rem; align-items: end; margin-top: 1.25rem;
-    grid-template-columns: 12rem 12rem minmax(0, 1fr) minmax(0, 1.3fr) auto }
-  label { font-size: .85rem; font-weight: 600; color: #615f56; min-width: 0 }
-  input, select, button { height: 2.8rem; font: 400 1rem system-ui, sans-serif; color: #242421;
-    background: white; border: 1px solid #cccac3; border-radius: .4rem; padding: 0 .75rem }
-  label input, select { display: block; width: 100%; margin-top: .3rem; min-width: 0 }
-  input[type=search] { width: min(100%, 22rem) }
-  button { font-size: .9rem; font-weight: 600; background: transparent; cursor: pointer }
-  button:hover, button:focus-visible { color: #ac321e; border-color: currentColor }
-  #message, #noFields { text-align: center; margin: 3rem 0 }
-  @media (max-width: 950px) {
-    .filters:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem }
-    .filters button { grid-column: 1 / -1; justify-self: end }
-  }
-  @media (max-width: 580px) {
-    input[type=search], button { width: 100% }
-    label:has(select) { grid-column: 1 / -1 }
-    input[type=date] { padding: 0 .3rem; font-size: .875rem }
-  }
-  main:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,335px),1fr));
-         gap: 2.5rem 1.6rem; align-items: start }
-  article { min-width: 0; overflow-wrap: anywhere }
-  .frame { background: #1b1b19; color: white; aspect-ratio: 3/2; display: grid; place-items: center;
-           overflow: hidden; margin-bottom: 1rem; position: relative }
-  .frame a, .frame img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
-  .frame a { cursor: zoom-in }
-  .frame img.portrait { width: 66.6667%; height: 150%; left: 16.6667%; top: -25% }
-  time, .settings { font: 13px/1.8 monospace; color: #615f56; white-space: pre-wrap }
-  h2 { margin: .15rem 0; letter-spacing: -.03em; font-size: 1.2rem }
-  .custom { margin: .8rem 0; font-size: .9rem }
-  .custom b { margin-right: .4rem }
-  footer { border-top: 1px solid #cccac3; padding-top: .75rem; font-size: .9rem; font-weight: 600 }
-  .sheet-footer { justify-content: space-between; gap: .5rem 1rem; margin-top: 2.5rem;
-                  padding-top: 1.25rem; color: #615f56 }
-  .sheet-footer a:hover { text-decoration: underline }
-  .archive-stats { width: 100%; margin: 0 0 .75rem; padding-bottom: 1.25rem;
-                   border-bottom: 1px solid #cccac3; display: grid; grid-template-columns: repeat(4, 1fr) }
-  .archive-stats button { height: auto; padding: 0; border: 0; border-radius: 0; color: inherit;
-                          font-size: .85rem; display: flex; flex-direction: column; text-align: left; gap: .15rem }
-  .archive-stats button + button { border-left: 1px solid #cccac3; padding-left: 2vw }
-  .archive-stats strong { font-size: 1.4rem; color: #242421; font-variant-numeric: tabular-nums }
-  .archive-stats span { color: #ac321e }
-  .archive-stats span::after { content: " →" }
-  .archive-stats button:is(:hover, :focus-visible) span { text-decoration: underline }
-  .size-note { display: block; font-size: .8rem; color: #98311e; font-style: normal }
-  .size-note:empty { display: none }
-  @media (max-width: 640px) {
-    .archive-stats { grid-template-columns: repeat(2, 1fr); row-gap: 1rem }
-    .archive-stats button:nth-child(odd) { border: 0; padding: 0 }
-  }
-  a { color: inherit; text-decoration: none }
-  footer a:first-of-type, a:hover, .metadata:hover { color: #ac321e }
-  .metadata { margin-left: auto; height: auto; padding: 0; border: 0 }
-  nav:not([hidden]) { display: flex; gap: .75rem; align-items: center; margin: -0.5rem 0 1.5rem }
-  nav select { max-width: 22rem; margin: 0; flex: 1 }
-  nav button, .metadata, dialog button { width: auto }
-  button:disabled { opacity: .45; cursor: default }
-  dialog { width: min(94vw, 48rem); max-height: 88vh; border: 0; padding: 0;
-           border-radius: .65rem; background: white; color: inherit; overflow-wrap: anywhere }
-  dialog::backdrop { background: rgb(25 24 22 / 55%) }
-  .dialog-heading { position: sticky; top: 0; display: flex; align-items: center; flex-wrap: wrap;
-                    justify-content: space-between; gap: .8rem; padding: 1rem 1.4rem; background: white }
-  .dialog-heading input[type=search] { width: 100%; height: 2.4rem }
-  .dialog-heading button { height: 2.25rem }
-  table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; font-size: .9rem }
-  th, td { padding: .6rem 1.4rem; border-top: 1px solid #e8e6e1; vertical-align: top; white-space: pre-wrap }
-  th { font-weight: 600 }
-  th[scope=row] { width: 38%; color: #615f56 }
-  th[scope=rowgroup] { background: #f2f1ed; color: #98311e; letter-spacing: .03em }
-  #breakdown { width: min(94vw, 40rem) }
-  #breakdown .groups { display: flex; width: 100%; gap: .25rem; background: #f2f1ed; padding: .25rem;
-                       border-radius: .5rem }
-  #breakdown .groups button { flex: 1; padding: 0; border: 0 }
-  #breakdown [aria-pressed=true] { color: white; background: #ac321e }
-  #breakdown caption { padding: 0 1rem .75rem; font-size: .85rem; color: #615f56 }
-  #breakdown thead { color: #615f56; font-size: .8rem }
-  #breakdown tr > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums }
-  #breakdown :is(tbody, tfoot) tr { cursor: pointer }
-  #breakdown :is(tbody, tfoot) tr:is(:hover, :focus-within) { background: #f9eee9 }
-  #breakdown th button { height: auto; padding: 0; border: 0; text-align: left; font: inherit;
-                         color: #ac321e; text-decoration: underline; text-underline-offset: .2em;
-                         overflow-wrap: anywhere }
-  #breakdown tbody td:first-of-type, #breakdown tfoot { font-weight: 700 }
-  #breakdown tfoot { background: #f7f6f2 }
-  #breakdown p { text-align: center; margin: 1.5rem 0 2.5rem }
-  @media (max-width: 580px) {
-    th, td, .dialog-heading { padding: .6rem .75rem }
-    #breakdown :is(th, td) { padding: .6rem .5rem }
-    #breakdown .groups button { font-size: .8rem }
-    nav:not([hidden]) { gap: .4rem; flex-wrap: wrap }
-    nav select { order: -1; flex-basis: 100%; max-width: none }
-    nav button { flex: 1 }
-  }
-  html:has(#viewer[open]) { overflow: hidden }
-  #viewer { width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0;
-            overflow: hidden; background: #10100f; color: white; --gap: clamp(.5rem, 2vw, 2rem) }
-  #viewer img { position: absolute; top: 50%; left: 50%; translate: -50% -50%;
-                width: 100%; height: 100%; object-fit: contain }
-  #viewer img.portrait { width: 100vh; width: 100dvh; height: 100vw }
-  #viewer button { position: absolute; width: 3rem; height: 3rem; display: grid; place-items: center;
-                   background: #10100fb3; color: white; border: 1px solid #ffffff50; border-radius: 50% }
-  #viewer button:enabled:hover, #viewer button:focus-visible { background: white; color: #10100f }
-  #viewer svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2 }
-  #closeViewer { top: var(--gap); right: var(--gap) }
-  #previous, #next { top: 50%; translate: 0 -50% }
-  #previous { left: var(--gap) }
-  #next { right: var(--gap) }
-  #caption { position: absolute; inset: auto 0 0; display: flex; gap: .75rem; align-items: end;
-             justify-content: space-between; padding: 3rem var(--gap) var(--gap);
-             background: linear-gradient(transparent, #000c); text-shadow: 0 1px 3px black }
-  #caption div { min-width: 0 }
-  #caption strong, #equipment { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-  #equipment { color: #ecece8; font-size: .85rem }
-  #position { flex-shrink: 0; font: 14px monospace }
-  #previewError { margin: 0; position: absolute; top: 50%; translate: 0 -50%; width: 100%;
-                  padding: 0 4rem; text-align: center }
-</style>
+{{styles}}
 </head>
 <body>
-<header>Phototek</header>
+<header>
+  Phototek
+  <label id="theme-picker" hidden>Theme<select id="theme">{{theme_options}}</select></label>
+</header>
+<script>
+  // Apply the saved choice before rendering the cards. Some browsers block
+  // storage on file:// pages, so the picker also works without persistence.
+  const theme = document.getElementById("theme");
+  const themeKey = "phototek.theme:" + location.pathname;
+  function applyTheme() {
+    for (const style of document.querySelectorAll("style[data-theme]")) {
+      style.media = style.dataset.theme === theme.value ? "all" : "not all";
+    }
+  }
+  try {
+    const saved = localStorage.getItem(themeKey);
+    if (Array.from(theme.options).some(option => option.value === saved)) theme.value = saved;
+  } catch {}
+  applyTheme();
+  theme.onchange = () => {
+    applyTheme();
+    try { localStorage.setItem(themeKey, theme.value); } catch {}
+  };
+  document.getElementById("theme-picker").hidden = theme.length < 2;
+</script>
 <form role="search">
   <div class="heading">
     <h1 tabindex="-1">Contact sheet <small id="count" aria-live="polite">{{count}}</small></h1>
@@ -196,7 +92,7 @@
   <p hidden>No photos in this archive.</p>
   <table aria-label="Archive totals">
     <caption>Select a row to replace the current search and filters.</caption>
-    <colgroup><col style="width:44%"><col style="width:22%"><col></colgroup>
+    <colgroup><col><col><col></colgroup>
     <thead><tr><th scope="col"></th><th scope="col">Photos</th><th scope="col">Original size</th></tr></thead>
     <tbody></tbody>
     <tfoot><tr>
@@ -212,7 +108,7 @@
     <input type="search" aria-label="Find metadata" placeholder="Find a field or value…">
   </div>
   <p hidden id="noFields" role="status">No matching fields.</p>
-  <table aria-label="Photo metadata"><colgroup><col style="width:38%"><col></colgroup></table>
+  <table aria-label="Photo metadata"><colgroup><col><col></colgroup></table>
 </dialog>
 <dialog id="viewer" aria-label="Photo viewer">
   <img alt="">

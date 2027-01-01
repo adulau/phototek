@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Leica DNG integration test
 
-The [three sample photographs](https://foo.be/phototek/sample/), shown as
-resized previews in the [contact sheet](contact-sheet.png), [full-screen viewer](viewer.png),
-[metadata view](metadata.png) and [archive statistics](breakdown.png), are © Alexandre Dulaunoy
+The [three sample photographs](https://foo.be/phototek/sample/) are © Alexandre Dulaunoy
 and licensed under [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
+The screenshots show resized previews in the [Classic](contact-sheet.png) and
+[Dark](dark.png) themes, [full-screen viewer](viewer.png), [metadata view](metadata.png)
+and [archive statistics](breakdown.png).
 
 From the repository root, download the samples into a separate directory.
 Allow about 400 MiB for the samples and temporary archive.

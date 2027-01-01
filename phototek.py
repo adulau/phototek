@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 PAGE_SIZE = 120
 FILE_TYPES = {".dng": "DNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
+THEME_DIR = Path(__file__).with_name("themes")
 
 
 def sha256(path):
@@ -346,18 +347,47 @@ def breakdown_rows(kind, groups):
     return [{"label": label, **groups[label].display()} for label in labels]
 
 
-def render_sheet(root, db):
+def theme_names():
+    extra = sorted(path.stem for path in THEME_DIR.glob("*.css")
+                   if path.is_file() and path.stem != "classic"
+                   and re.fullmatch(r"[a-z][a-z0-9_-]*", path.stem))
+    return ["classic", *extra]
+
+
+def theme_markup(default):
+    """Keep the Classic layout active and embed each optional stylesheet offline."""
+    names = theme_names()
+    if default not in names:
+        raise ValueError(f"unknown theme {default!r}, choose from {', '.join(names)}")
+    styles, options = [], []
+    for name in names:
+        css = (THEME_DIR / f"{name}.css").read_text(encoding="utf-8")
+        # A literal closing style tag in a CSS string must stay inside the stylesheet.
+        css = css.replace("</", r"<\/")
+        media = "all" if name == default else "not all"
+        attrs = "" if name == "classic" else f' data-theme="{name}" media="{media}"'
+        styles.append(f"<style{attrs}>\n{css}</style>")
+        selected = " selected" if name == default else ""
+        label = name.replace("-", " ").replace("_", " ").title()
+        options.append(f'<option value="{name}"{selected}>{label}</option>')
+    return "\n".join(styles), "".join(options)
+
+
+def render_sheet(root, db, theme="classic"):
     template = Path(__file__).with_name("contact_sheet.html").read_text(encoding="utf-8")
     template = template.replace("{{generated_date}}", date.today().isoformat())
     before, after = template.split("<!-- cards -->")
     count = db.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+    styles, options = theme_markup(theme)
+    before = before.replace("{{count}}", str(count)).replace("{{theme_options}}", options)
+    before = before.replace("{{styles}}", styles)
     split = count > PAGE_SIZE
     folder = root / "metadata" / "sheets"
     pages = []
     archive_totals = Totals()
     groups = {kind: defaultdict(Totals) for kind in ("camera", "lens", "year", "month")}
     with atomic_file(root / "index.html") as stream:
-        stream.write(before.replace("{{count}}", str(count)).encode())
+        stream.write(before.encode())
         for month, number, photos in sheet_pages(db, split):
             entries = [sheet_entry(photo, root) for photo in photos]
             for photo, entry in zip(photos, entries):
@@ -390,7 +420,7 @@ def render_sheet(root, db):
         stream.write(after.replace("{{archive}}", data).encode())
 
 
-def archive(source, root, custom, author="", license_text=""):
+def archive(source, root, custom, author="", license_text="", theme="classic"):
     root = root.resolve()
     if source is not None:
         source = source.resolve()
@@ -430,7 +460,7 @@ def archive(source, root, custom, author="", license_text=""):
                     continue
                 cache_photo(db, photo)
                 print(f"{path} -> {photo['original']}")
-        render_sheet(root, db)
+        render_sheet(root, db, theme)
     return int(bool(failures))
 
 
@@ -447,6 +477,8 @@ def main():
     mode.add_argument("input", type=Path, nargs="?", help="camera card or input directory")
     mode.add_argument("--rebuild", action="store_true", help="refresh cache and sheet from JSON")
     parser.add_argument("output", type=Path, help="dedicated photo archive directory")
+    parser.add_argument("--theme", choices=theme_names(), default="classic",
+                        help="default contact sheet theme (default: classic)")
     parser.add_argument("--author", default="", help="photographer if missing from metadata")
     parser.add_argument("--license", default="", help="license if missing from metadata")
     parser.add_argument("--meta", type=field, action="append", default=[], metavar="KEY=VALUE",
@@ -455,7 +487,7 @@ def main():
     if args.rebuild and (args.meta or args.author or args.license):
         parser.error("metadata options require an input directory")
     try:
-        return archive(args.input, args.output, dict(args.meta), args.author, args.license)
+        return archive(args.input, args.output, dict(args.meta), args.author, args.license, theme=args.theme)
     except (OSError, ValueError, KeyError, sqlite3.Error) as error:
         parser.exit(1, f"phototek: {error}\n")
 
