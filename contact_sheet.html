@@ -92,8 +92,14 @@
                        border-radius: .5rem }
   #breakdown .groups button { flex: 1; padding: 0; border: 0 }
   #breakdown [aria-pressed=true] { color: white; background: #ac321e }
+  #breakdown caption { padding: 0 1rem .75rem; font-size: .85rem; color: #615f56 }
   #breakdown thead { color: #615f56; font-size: .8rem }
   #breakdown tr > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums }
+  #breakdown :is(tbody, tfoot) tr { cursor: pointer }
+  #breakdown :is(tbody, tfoot) tr:is(:hover, :focus-within) { background: #f9eee9 }
+  #breakdown th button { height: auto; padding: 0; border: 0; text-align: left; font: inherit;
+                         color: #ac321e; text-decoration: underline; text-underline-offset: .2em;
+                         overflow-wrap: anywhere }
   #breakdown tbody td:first-of-type, #breakdown tfoot { font-weight: 700 }
   #breakdown tfoot { background: #f7f6f2 }
   #breakdown p { text-align: center; margin: 1.5rem 0 2.5rem }
@@ -134,7 +140,7 @@
 <header>Phototek</header>
 <form role="search">
   <div class="heading">
-    <h1>Contact sheet <small id="count" aria-live="polite">{{count}}</small></h1>
+    <h1 tabindex="-1">Contact sheet <small id="count" aria-live="polite">{{count}}</small></h1>
     <input hidden type="search" name="query" aria-label="Search photos" placeholder="Search all photos and metadata…">
   </div>
   <div hidden class="filters">
@@ -189,10 +195,14 @@
   </div>
   <p hidden>No photos in this archive.</p>
   <table aria-label="Archive totals">
+    <caption>Select a row to replace the current search and filters.</caption>
     <colgroup><col style="width:44%"><col style="width:22%"><col></colgroup>
     <thead><tr><th scope="col"></th><th scope="col">Photos</th><th scope="col">Original size</th></tr></thead>
     <tbody></tbody>
-    <tfoot><tr><th scope="row">All photos</th><td>{{photos}}</td><td>{{size}}<em class="size-note">{{size_note}}</em></td></tr></tfoot>
+    <tfoot><tr>
+      <th scope="row"><button type="button">All photos</button></th>
+      <td>{{photos}}</td><td>{{size}}<em class="size-note">{{size_note}}</em></td>
+    </tr></tfoot>
   </table>
 </dialog>
 <dialog id="metadata" aria-labelledby="filename">
@@ -384,6 +394,28 @@
 
   const breakdown = document.getElementById("breakdown");
   const groupButtons = breakdown.querySelectorAll("[data-group]");
+  function filterFromStatistics(group, value) {
+    breakdown.close();
+    // Each row represents the whole archive, regardless of earlier filters.
+    form.reset();
+    if (group === "camera" || group === "lens") {
+      form.elements[group].value = value;
+    } else if (group === "year") {
+      start.value = value + "-01-01";
+      end.value = value + "-12-31";
+    } else if (group === "month") {
+      start.value = value + "-01";
+      // Date inputs use UTC. Day zero of the next month is this month's last day.
+      const last = start.valueAsDate;
+      last.setUTCMonth(last.getUTCMonth() + 1, 0);
+      end.valueAsDate = last;
+    }
+    filterPhotos();
+    form.querySelector("h1").focus({preventScroll: true});
+    window.scrollTo(0, 0);
+  }
+  breakdown.querySelector("tfoot tr").onclick = () => filterFromStatistics();
+
   function showBreakdown(group) {
     for (const button of groupButtons) {
       const selected = button.dataset.group === group;
@@ -396,8 +428,13 @@
       const row = body.insertRow();
       const label = document.createElement("th");
       label.scope = "row";
-      label.textContent = group === "month" ? monthLabel(item.label) : item.label;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = group === "month" ? monthLabel(item.label) : item.label;
+      button.setAttribute("aria-label", "Show photos for " + button.textContent);
+      label.append(button);
       row.append(label);
+      row.onclick = () => filterFromStatistics(group, item.label);
       row.insertCell().textContent = item.photos;
       const size = row.insertCell();
       size.textContent = item.size;
