@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import phototek
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+
+def make_sheet(root, large=False):
+    metadata = root / "metadata"
+    metadata.mkdir()
+    records = [
+        ("2025-01-01", "A & B", '35" lens'),
+        ("2025-01-02", "A & B", "50 mm"),
+        ("2025-01-02", "C", "50 mm"),
+        ("2025-01-03", "", ""),
+    ]
+    if large:
+        records += [("2024-12-01", "C", "85 mm")] * (phototek.PAGE_SIZE + 1)
+        records.append(("2024-09-10", "Old camera", "35 mm"))
+    for i, (day, camera, lens) in enumerate(records):
+        photo = {
+            "sha256": f"{i:064x}",
+            "filename": f"{i}.jpg",
+            "original": f"photos/{i}.jpg",
+            "taken_at": day + "T23:59:59",
+            "date_source": "mtime",
+            "tags": {"File:FileType": "JPEG", "IFD0:Model": camera, "ExifIFD:LensModel": lens,
+                     "ExifIFD:Comment": "Late summer" if day == "2024-09-10" else ""},
+            "custom": {"city": "Paris" if i else "Brussels", "note": "</script><b>test</b>"},
+            "author": "",
+            "license": "",
+        }
+        (metadata / f"{photo['sha256']}.json").write_text(json.dumps(photo))
+    phototek.archive(None, root, {})
+    return (root / "index.html").read_text(encoding="utf-8")
+
+
+class SheetTests(unittest.TestCase):
+    def test_rebuild_splits_by_month_and_limits_page_size(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            html = make_sheet(root, large=True)
+            self.assertEqual(html.count("<article>"), 4)
+            self.assertNotIn("Late summer", html)
+            self.assertNotIn("</script><b>test", html)
+            chunks = root / "metadata" / "sheets"
+            self.assertEqual(sorted(p.name for p in chunks.iterdir()),
+                             ["2024-09-1.js", "2024-12-1.js", "2024-12-2.js"])
+            self.assertIn("Late summer", (chunks / "2024-09-1.js").read_text())
+
+
+@unittest.skipUnless(sync_playwright and shutil.which("chromium"), "requires Playwright and Chromium")
+class BrowserTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        playwright = self.enterContext(sync_playwright())
+        browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+        self.addCleanup(browser.close)
+        self.page = browser.new_page(offline=True, timezone_id="Asia/Tokyo")
+        self.page.set_default_timeout(5000)
+
+    def test_offline_filters(self):
+        page = self.page
+        page.set_content(make_sheet(self.root))
+        visible = page.locator("article:visible h2")
+        camera = page.get_by_role("combobox", name="Camera")
+        lens = page.get_by_role("combobox", name="Lens")
+        self.assertEqual(camera.locator("option").count(), 4)
+        self.assertEqual(lens.locator("option").count(), 4)
+        page.get_by_label("From").fill("2025-01-02")
+        self.assertEqual(visible.count(), 3)
+        page.get_by_label("To", exact=True).fill("2025-01-02")
+        self.assertEqual(visible.count(), 2)
+        camera.select_option("A & B")
+        lens.select_option("50 mm")
+        self.assertEqual(visible.all_text_contents(), ["1.jpg"])
+        page.get_by_role("searchbox", name="Search photos").fill("PARIS")
+        self.assertEqual(page.locator("#count").inner_text(), "1 / 4")
+        lens.select_option('35" lens')
+        self.assertEqual(visible.count(), 0)
+        self.assertIn("No photos match", page.locator("#message").inner_text())
+        page.get_by_role("button", name="Clear filters").click()
+        self.assertEqual(visible.count(), 4)
+        self.assertEqual(page.locator("#count").inner_text(), "4")
+        lens.select_option("Unknown lens")
+        self.assertEqual(visible.all_text_contents(), ["3.jpg"])
+
+    def test_month_navigation_global_search_and_metadata(self):
+        page = self.page
+        make_sheet(self.root, large=True)
+
+        def serve(route):
+            path = self.root / urlsplit(route.request.url).path.lstrip("/")
+            if path.is_file():
+                route.fulfill(path=path)
+            else:
+                route.abort()
+
+        # Serve generated files to the offline browser with no network or server.
+        page.route("**/*", serve)
+        page.goto("http://localhost/index.html")
+        self.assertEqual(page.locator("#period optgroup").count(), 2)
+        page.locator("#older").click()
+        page.wait_for_function("document.querySelectorAll('article').length === 120")
+        page.locator("#older").click()
+        page.wait_for_function("document.querySelectorAll('article').length === 1")
+        page.get_by_role("searchbox", name="Search photos").fill("Late summer")
+        page.locator("article").get_by_text("Old camera", exact=True).wait_for()
+        self.assertEqual(page.locator("#count").inner_text(), "1 / 126")
+        page.get_by_role("button", name="Metadata").click()
+        table = page.get_by_role("table")
+        self.assertIn("Late summer", table.inner_text())
+        self.assertIn("</script><b>test</b>", table.inner_text())
+        page.get_by_label("Find metadata").fill("ExifIFD:Comment")
+        self.assertEqual(table.locator("td:visible").all_text_contents(), ["Late summer"])
+        page.get_by_role("button", name="Close").click()
+        page.get_by_role("button", name="Clear filters").click()
+        page.wait_for_function("document.querySelectorAll('article').length === 4")
+        page.get_by_label("From").fill("2024-12-01")
+        page.get_by_label("To", exact=True).fill("2024-12-01")
+        page.wait_for_function("document.querySelectorAll('article').length === 120")
+        self.assertEqual(page.locator("#count").inner_text(), "121 / 126")

@@ -4,6 +4,7 @@
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -18,6 +19,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
+PAGE_SIZE = 120
 FILE_TYPES = {".dng": "DNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 
 
@@ -203,7 +205,16 @@ def cache_photo(db, photo):
     )
 
 
-def card(photo, root):
+def filter_fields(photo):
+    tags = photo["tags"]
+    return {
+        "date": photo["taken_at"][:10],
+        "camera": first_tag(tags, "IFD0:Model", "IFD0:Make") or "Unknown camera",
+        "lens": first_tag(tags, "ExifIFD:LensModel", "Composite:LensID", "ExifIFD:LensInfo"),
+    }
+
+
+def card(photo, root, entry):
     digest = photo["sha256"]
     name = escape(photo["filename"])
     preview = f"previews/{digest}.jpg"
@@ -222,8 +233,8 @@ def card(photo, root):
             f'class="{layout}" style="transform:rotate({rotation}deg)" src="{preview}"></a>'
         )
 
-    camera = escape(first_tag(tags, "IFD0:Model", "IFD0:Make") or "Unknown camera")
-    lens = escape(first_tag(tags, "ExifIFD:LensModel", "Composite:LensID", "ExifIFD:LensInfo"))
+    camera = escape(entry["camera"])
+    lens = escape(entry["lens"])
     aperture = first_tag(tags, "ExifIFD:FNumber", "ExifIFD:ApertureValue")
     settings = " · ".join(
         escape(fmt.format(value))
@@ -241,7 +252,7 @@ def card(photo, root):
         for key, value in photo["custom"].items()
     )
     taken = escape(photo["taken_at"].replace("T", "  "))
-    metadata = escape(json.dumps(photo, ensure_ascii=False, indent=2))
+
     return f"""
     <article>
       <div class="frame">{image}</div>
@@ -254,20 +265,50 @@ def card(photo, root):
       <footer>
         <a download href="{quote(photo['original'])}">Original ↓</a>
         <a href="metadata/{digest}.json">JSON</a>
-        <details><summary>Metadata</summary><pre>{metadata}</pre></details>
+        <button type="button" class="metadata">Metadata</button>
       </footer>
+      <script type="application/json">{script_json(photo)}</script>
     </article>"""
+
+
+def script_json(value):
+    """Keep metadata, including literal </script> tags, inside JSON strings."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def sheet_pages(db, split):
+    rows = db.execute("SELECT taken_at, data FROM photos ORDER BY taken_at DESC, sha256")
+    for month, group in itertools.groupby(rows, lambda row: row[0][:7] if split else ""):
+        if split and not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
+            raise ValueError(f"invalid archive month: {month!r}")
+        number = 1
+        while batch := list(itertools.islice(group, PAGE_SIZE)):
+            yield month, number, [json.loads(data) for _, data in batch]
+            number += 1
 
 
 def render_sheet(root, db):
     template = Path(__file__).with_name("contact_sheet.html").read_text(encoding="utf-8")
     before, after = template.split("<!-- cards -->")
     count = db.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+    split = count > PAGE_SIZE
+    folder = root / "metadata" / "sheets"
+    pages = []
     with atomic_file(root / "index.html") as stream:
         stream.write(before.replace("{{count}}", str(count)).encode())
-        for (data,) in db.execute("SELECT data FROM photos ORDER BY taken_at DESC, sha256"):
-            stream.write(card(json.loads(data), root).encode())
-        stream.write(after.encode())
+        for month, number, photos in sheet_pages(db, split):
+            entries = [filter_fields(photo) for photo in photos]
+            cards = "".join(card(photo, root, entry) for photo, entry in zip(photos, entries))
+            key = f"{month}-{number}"
+            if not pages:
+                stream.write(cards.encode())
+            else:
+                # Classic scripts also load when index.html is opened via file://.
+                folder.mkdir(exist_ok=True)
+                with atomic_file(folder / f"{key}.js") as chunk:
+                    chunk.write(f"document.currentScript.cards = {script_json(cards)};".encode())
+            pages.append({"key": key, "month": month, "entries": entries})
+        stream.write(after.replace("{{pages}}", script_json(pages)).encode())
 
 
 def archive(source, root, custom, author="", license_text=""):

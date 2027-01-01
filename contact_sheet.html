@@ -10,16 +10,34 @@
   * { box-sizing: border-box }
   body { margin: 0 auto; max-width: 1680px; padding: 0 4vw 4rem; color: #242421;
          background: #f7f6f2; font: 15px/1.5 system-ui, sans-serif }
-  header, nav, footer { display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap }
+  header, .heading, footer { display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap }
   header { gap: .55rem; padding: 1.6rem 0; border-bottom: 1px solid #cccac3;
            font-size: 1.35rem; font-weight: 750; letter-spacing: -.05em }
   header::before { content: ""; width: 1em; height: 1em; background: #c43921; border-radius: 50% }
-  nav { padding: 2rem 0; justify-content: space-between }
+  form { margin: 1.8rem 0 }
+  .heading { justify-content: space-between }
   h1 { font: 400 clamp(2rem,4vw,3.3rem)/1.1 Georgia,serif; margin: 0; letter-spacing: -.04em }
   small { font: 15px monospace; vertical-align: middle; color: #726f66; letter-spacing: 0 }
-  input { font: inherit; background: white; border: 1px solid #cccac3; border-radius: .4rem;
-          padding: .65rem 1rem; width: min(100%, 22rem) }
-  main { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,335px),1fr));
+  .filters:not([hidden]) { display: grid; gap: 1rem; align-items: end; margin-top: 1.25rem;
+    grid-template-columns: 12rem 12rem minmax(0, 1fr) minmax(0, 1.3fr) auto }
+  label { font-size: .85rem; font-weight: 600; color: #615f56; min-width: 0 }
+  input, select, button { height: 2.8rem; font: 400 1rem system-ui, sans-serif; color: #242421;
+    background: white; border: 1px solid #cccac3; border-radius: .4rem; padding: 0 .75rem }
+  label input, select { display: block; width: 100%; margin-top: .3rem; min-width: 0 }
+  input[type=search] { width: min(100%, 22rem) }
+  button { font-size: .9rem; font-weight: 600; background: transparent; cursor: pointer }
+  button:hover, button:focus-visible { color: #ac321e; border-color: currentColor }
+  #message, #noFields { text-align: center; margin: 3rem 0 }
+  @media (max-width: 950px) {
+    .filters:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem }
+    button { grid-column: 1 / -1; justify-self: end }
+  }
+  @media (max-width: 580px) {
+    input[type=search], button { width: 100% }
+    label:has(select) { grid-column: 1 / -1 }
+    input[type=date] { padding: 0 .3rem; font-size: .875rem }
+  }
+  main:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,335px),1fr));
          gap: 2.5rem 1.6rem; align-items: start }
   article { min-width: 0; overflow-wrap: anywhere }
   .frame { background: #1b1b19; color: white; aspect-ratio: 3/2; display: grid; place-items: center;
@@ -31,35 +49,291 @@
   .custom { margin: .8rem 0; font-size: .9rem }
   .custom b { margin-right: .4rem }
   footer { border-top: 1px solid #cccac3; padding-top: .75rem; font-size: .9rem; font-weight: 600 }
-  a, summary { color: inherit; cursor: pointer; text-decoration: none }
-  footer a:first-child, a:hover, summary:hover { color: #ac321e }
-  details { margin-left: auto }
-  details[open] { width: 100%; min-width: 0 }
-  pre { font-size: .8rem; font-weight: 400; white-space: pre-wrap; max-height: 24rem;
-        overflow: auto; padding: 1rem; background: #ebeae4 }
+  a { color: inherit; text-decoration: none }
+  footer a:first-child, a:hover, .metadata:hover { color: #ac321e }
+  .metadata { margin-left: auto; height: auto; padding: 0; border: 0 }
+  nav:not([hidden]) { display: flex; gap: .75rem; align-items: center; margin: -0.5rem 0 1.5rem }
+  nav select { max-width: 22rem; margin: 0; flex: 1 }
+  nav button, .metadata, dialog button { width: auto }
+  button:disabled { opacity: .45; cursor: default }
+  dialog { width: min(94vw, 48rem); max-height: 88vh; border: 0; padding: 0;
+           border-radius: .65rem; background: white; color: inherit; overflow-wrap: anywhere }
+  dialog::backdrop { background: rgb(25 24 22 / 55%) }
+  .dialog-heading { position: sticky; top: 0; display: flex; align-items: center; flex-wrap: wrap;
+                    justify-content: space-between; gap: .8rem; padding: 1rem 1.4rem; background: white }
+  .dialog-heading input[type=search] { width: 100%; height: 2.4rem }
+  .dialog-heading button { height: 2.25rem }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; font-size: .9rem }
+  th, td { padding: .6rem 1.4rem; border-top: 1px solid #e8e6e1; vertical-align: top; white-space: pre-wrap }
+  th { font-weight: 600 }
+  th[scope=row] { width: 38%; color: #615f56 }
+  th[scope=rowgroup] { background: #f2f1ed; color: #98311e; letter-spacing: .03em }
+  @media (max-width: 580px) {
+    th, td, .dialog-heading { padding: .6rem .75rem }
+    nav:not([hidden]) { gap: .4rem; flex-wrap: wrap }
+    nav select { order: -1; flex-basis: 100%; max-width: none }
+    nav button { flex: 1 }
+  }
 </style>
 </head>
 <body>
 <header>Phototek</header>
-<nav>
-  <h1>Contact sheet <small id="count">{{count}}</small></h1>
-  <input hidden type="search" aria-label="Filter photos" placeholder="Search date, camera, metadata…">
+<form role="search">
+  <div class="heading">
+    <h1>Contact sheet <small id="count" aria-live="polite">{{count}}</small></h1>
+    <input hidden type="search" name="query" aria-label="Search photos" placeholder="Search all photos and metadata…">
+  </div>
+  <div hidden class="filters">
+    <label>From<input type="date" name="start"></label>
+    <label>To<input type="date" name="end"></label>
+    <label>Camera<select name="camera"><option value="">All cameras</option></select></label>
+    <label>Lens<select name="lens"><option value="">All lenses</option></select></label>
+    <button type="button">Clear filters</button>
+  </div>
+</form>
+<nav hidden aria-label="Browse archive">
+  <button id="newer">← Newer</button>
+  <select id="period" aria-label="Year and month"></select>
+  <button id="older">Older →</button>
 </nav>
+<p hidden id="message" role="status"></p>
 <main>
 <!-- cards -->
 </main>
+<dialog aria-labelledby="filename">
+  <div class="dialog-heading">
+    <h2 id="filename"></h2>
+    <button autofocus>Close</button>
+    <input type="search" aria-label="Find metadata" placeholder="Find a field or value…">
+  </div>
+  <p hidden id="noFields" role="status">No matching fields.</p>
+  <table aria-label="Photo metadata"><colgroup><col style="width:38%"><col></colgroup></table>
+</dialog>
 <script>
-  const search = document.querySelector("input");
-  const cards = document.querySelectorAll("article");
-  search.hidden = false;
-  search.addEventListener("input", () => {
-    const query = search.value.toLowerCase().trim();
-    let visible = 0;
-    for (const card of cards) {
-      card.hidden = !card.textContent.toLowerCase().includes(query);
-      if (!card.hidden) visible++;
+  const pages = {{pages}};
+  const main = document.querySelector("main");
+  const firstPage = main.innerHTML;
+  const form = document.querySelector("form");
+  const {query, start, end, camera, lens} = form.elements;
+  const message = document.getElementById("message");
+  const count = document.getElementById("count");
+  const total = Number(count.textContent);
+  const period = document.getElementById("period");
+  const newer = document.getElementById("newer");
+  const older = document.getElementById("older");
+  const nav = document.querySelector("nav");
+  let current = pages[0];
+  let revision = 0;
+
+  for (const select of [camera, lens]) {
+    const values = new Set(pages.flatMap(page =>
+      page.entries.map(entry => entry[select.name] || "Unknown lens")));
+    for (const value of [...values].sort((a, b) => a.localeCompare(b))) {
+      select.add(new Option(value, value));
     }
-    document.getElementById("count").textContent = query ? visible + " / " + cards.length : cards.length;
+  }
+
+  // Local classic scripts work offline without fetching file:// URLs as JSON.
+  function loadPage(page) {
+    if (page === pages[0]) return Promise.resolve(firstPage);
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "metadata/sheets/" + page.key + ".js";
+      script.onload = () => {
+        script.remove();
+        if (script.cards) resolve(script.cards);
+        else reject(new Error("Missing cards in " + page.key));
+      };
+      script.onerror = () => {
+        script.remove();
+        reject(new Error("Cannot load " + page.key));
+      };
+      document.head.append(script);
+    });
+  }
+
+  // Build the full-text index only on the first search. Templates are inert,
+  // so indexing an older month does not request its photographs.
+  async function indexText() {
+    for (const page of pages) {
+      if (page.text) continue;
+      const template = document.createElement("template");
+      template.innerHTML = await loadPage(page);
+      page.text = Array.from(template.content.children, card => card.textContent.toLowerCase());
+    }
+  }
+
+  function showMessage(text) {
+    message.textContent = text;
+    message.hidden = !text;
+  }
+
+  function monthOptions() {
+    period.replaceChildren();
+    let group;
+    for (const [i, page] of pages.entries()) {
+      if (!page.visible) continue;
+      const year = page.month.slice(0, 4);
+      if (!group || group.label !== year) {
+        group = document.createElement("optgroup");
+        group.label = year;
+        period.append(group);
+      }
+      const date = new Date(page.month + "-01T12:00:00");
+      let label = date.toLocaleDateString(undefined, {month: "long", year: "numeric"});
+      if (pages[i - 1]?.month === page.month || pages[i + 1]?.month === page.month) {
+        label += " · Page " + page.key.split("-")[2];
+      }
+      group.append(new Option(label + " (" + page.visible + ")", i));
+    }
+  }
+
+  async function showPage(page) {
+    const request = ++revision;
+    newer.disabled = period.selectedIndex <= 0;
+    older.disabled = period.selectedIndex >= period.length - 1;
+    if (page !== current) {
+      main.hidden = true;
+      try {
+        const html = await loadPage(page);
+        if (request !== revision) return;
+        main.innerHTML = html;
+        current = page;
+      } catch (error) {
+        if (request === revision) showMessage(error.message + ". Rebuild the contact sheet.");
+        return;
+      }
+    }
+    showMessage("");
+    main.hidden = false;
+    page.matches.forEach((match, i) => { main.children[i].hidden = !match; });
+  }
+
+  let indexing;
+  async function filterPhotos() {
+    const request = ++revision;
+    const text = query.value.toLowerCase().trim();
+    const active = text || start.value || end.value || camera.value || lens.value;
+    nav.hidden = true;
+    if (text && !pages.every(page => page.text)) {
+      showMessage("Preparing search across all months…");
+      try {
+        indexing ??= indexText();
+        await indexing;
+      } catch (error) {
+        indexing = null;
+        if (request === revision) showMessage(error.message + ". Rebuild the contact sheet.");
+        return;
+      }
+      if (request !== revision) return;
+    }
+    let visible = 0;
+    for (const page of pages) {
+      // ISO calendar dates sort directly, without a time zone conversion.
+      page.matches = page.entries.map((entry, i) =>
+        (!start.value || entry.date >= start.value) && (!end.value || entry.date <= end.value)
+        && (!camera.value || entry.camera === camera.value)
+        && (!lens.value || (entry.lens || "Unknown lens") === lens.value)
+        && (!text || page.text[i].includes(text)));
+      page.visible = page.matches.filter(Boolean).length;
+      visible += page.visible;
+    }
+    count.textContent = active ? visible + " / " + total : total;
+    if (!visible) {
+      main.hidden = true;
+      if (!total) showMessage("No photos in this archive.");
+      else if (end.value && start.value > end.value) showMessage("Choose an end date on or after the start date.");
+      else showMessage("No photos match these filters.");
+      return;
+    }
+    if (pages.length > 1) {
+      monthOptions();
+      nav.hidden = false;
+    }
+    showPage(pages.find(page => page.visible));
+  }
+
+  period.onchange = () => showPage(pages[period.value]);
+  newer.onclick = () => { period.selectedIndex--; period.onchange(); };
+  older.onclick = () => { period.selectedIndex++; period.onchange(); };
+  form.addEventListener("input", filterPhotos);
+  form.addEventListener("submit", event => event.preventDefault());
+  form.querySelector("button").onclick = () => {
+    form.reset();
+    filterPhotos();
+  };
+  query.hidden = false;
+  form.querySelector(".filters").hidden = false;
+  filterPhotos();
+
+  const dialog = document.querySelector("dialog");
+  const table = dialog.querySelector("table");
+  const find = dialog.querySelector("input");
+  const noFields = document.getElementById("noFields");
+  dialog.querySelector("button").onclick = () => dialog.close();
+  find.oninput = () => {
+    const term = find.value.trim().toLowerCase();
+    let any = false;
+    for (const body of table.tBodies) {
+      const group = body.rows[0].textContent.toLowerCase();
+      let matched = false;
+      for (const row of Array.from(body.rows).slice(1)) {
+        const [key, value] = row.cells;
+        row.hidden = !(group + ":" + key.textContent + " " + value.textContent).toLowerCase().includes(term);
+        if (!row.hidden) matched = true;
+      }
+      body.hidden = !matched;
+      if (matched) any = true;
+    }
+    noFields.hidden = any;
+    dialog.scrollTop = 0;
+  };
+
+  function addSection(title, rows) {
+    if (!rows.length) return;
+    const body = table.createTBody();
+    const header = document.createElement("th");
+    header.scope = "rowgroup";
+    header.colSpan = 2;
+    header.textContent = title;
+    body.insertRow().append(header);
+    for (const [label, value] of rows) {
+      const row = body.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = label;
+      row.append(name);
+      row.insertCell().textContent = typeof value === "object" ? JSON.stringify(value) : String(value).trim() || "—";
+    }
+  }
+
+  main.addEventListener("click", event => {
+    if (!event.target.matches(".metadata")) return;
+    const card = event.target.closest("article");
+    const entry = current.entries[Array.from(main.children).indexOf(card)];
+    const photo = JSON.parse(card.querySelector("script").textContent);
+    dialog.querySelector("h2").textContent = photo.filename;
+    find.value = "";
+    noFields.hidden = true;
+    table.querySelectorAll("tbody").forEach(body => body.remove());
+    addSection("Photograph", [
+      ["Taken", photo.taken_at.replace("T", " ")], ["Camera", entry.camera],
+      ["Lens", entry.lens], ["Exposure", card.querySelector(".settings").textContent],
+      ["Author", photo.author], ["License", photo.license]
+    ]);
+    addSection("Custom fields", Object.entries(photo.custom));
+    addSection("Archive", [
+      ["Original", photo.original], ["Date source", photo.date_source || ""], ["SHA-256", photo.sha256]
+    ]);
+    const groups = new Map();
+    for (const [key, value] of Object.entries(photo.tags)) {
+      const [group, ...parts] = key.split(":");
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push([parts.join(":") || key, value]);
+    }
+    for (const [group, rows] of groups) addSection(group, rows);
+    dialog.showModal();
+    dialog.scrollTop = 0;
   });
 </script>
 </body>

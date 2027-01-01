@@ -8,7 +8,7 @@ archive and builds a static, searchable contact sheet. It leaves the card alone.
 
 *[Sample photographs](https://foo.be/phototek/sample/) © Alexandre Dulaunoy,
 [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
-The screenshot shows resized camera previews. [Recreate this sheet](samples/README.md).*
+The screenshots show resized camera previews. [Recreate this sheet](samples/README.md).*
 
 ## Import
 
@@ -28,10 +28,36 @@ The same command works for JPEG-only cards and mixed DNG/JPEG cards from
 different cameras. A pair such as `IMG_0001.DNG` and `IMG_0001.JPG` gets two
 separate cards on the sheet.
 
-Open `~/Pictures/Phototek/index.html` in a browser. Search by date, filename,
-camera or metadata. Click a preview to view the JPEG, **Original** for the
-archived file, **JSON** for its sidecar or **Metadata** for the full record. The sheet
-uses relative links and needs no server. You can move the archive as a unit.
+Open `~/Pictures/Phototek/index.html` in a browser. Click a preview to view the
+JPEG, **Original** for the archived file, **JSON** for its sidecar or
+**Metadata** for the full record. The sheet uses relative links and needs no
+server. You can move the archive as a unit.
+
+### Filter the contact sheet
+
+Use **From** and **To** to filter by the dates shown on the cards. Both dates
+are included. Set both to the same date for one day or leave either end open.
+Choose a **Camera** or **Lens** from the archive, including **Unknown camera**
+or **Unknown lens** for missing tags. Search filenames or metadata to narrow
+the results further. **Clear filters** resets the dates, menus and search.
+
+Archives with up to 120 photos fit on one sheet. Larger archives open on the
+newest month. Choose a month under its year or use **Newer** and **Older**.
+Busy months are split into pages of up to 120 photos.
+
+Search and filters cover **the entire archive**. The heading counts all matches
+and the month menu shows matching pages with their individual counts. The first
+text search reads the other pages to index their metadata in memory, which can
+take a moment for a large collection. It does not load their photographs.
+
+Open **Metadata** on a card to browse the [grouped metadata table](samples/metadata.png).
+Use **Find a field or value** to narrow that table without changing the contact
+sheet filters. **JSON** still opens the original sidecar.
+
+These controls use JavaScript and work offline. Keep `metadata/sheets/` with
+`index.html` when moving large archives. To update an existing sheet, run
+`python3 phototek.py --rebuild ~/Pictures/Phototek` with the updated script
+and template. No photos need to be reimported.
 
 ### Photographer, license and lens
 
@@ -90,7 +116,8 @@ python3 phototek.py --rebuild ~/Pictures/Phototek
 ## Tests
 
 Run `python3 -m unittest -v` for offline tests, including JPEG imports with
-ExifTool. See [the sample instructions](samples/README.md)
+ExifTool. The optional browser test runs when Python Playwright is installed
+and `chromium` is on your PATH. See [the sample instructions](samples/README.md)
 to enable the integration test with the three Leica M11 Monochrom DNGs.
 
 ## License
@@ -98,7 +125,7 @@ to enable the integration test with the three Leica M11 Monochrom DNGs.
 The Phototek code, templates, tests and documentation are licensed under the
 [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
 
-The three sample photographs, including their previews in the screenshot,
+The three sample photographs, including their previews in the screenshots,
 are © Alexandre Dulaunoy and licensed under
 [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
 Importing a photograph does not change its license.
