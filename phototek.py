@@ -10,9 +10,12 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
+from collections import defaultdict
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import date, datetime
 from html import escape
 from pathlib import Path
@@ -292,6 +295,57 @@ def sheet_pages(db, split):
             number += 1
 
 
+def original_size(root, relative_path):
+    """Measure an archived original without reading its contents."""
+    try:
+        path = (root / relative_path).resolve(strict=True)
+        if path.is_relative_to(root):
+            info = path.stat()
+            if stat.S_ISREG(info.st_mode):
+                return info.st_size
+    except (OSError, RuntimeError):
+        pass  # Missing or inaccessible originals should not prevent a rebuild.
+    return None
+
+
+def format_size(size):
+    if size < 1024:
+        return f"{size} B"
+    for unit in ("KiB", "MiB", "GiB", "TiB", "PiB", "EiB"):
+        size /= 1024
+        if size < 1024 or unit == "EiB":
+            return f"{size:.1f} {unit}"
+
+
+@dataclass
+class Totals:
+    photos: int = 0
+    size: int = 0
+    unavailable: int = 0
+
+    def add(self, size):
+        self.photos += 1
+        if size is None:
+            self.unavailable += 1
+        else:
+            self.size += size
+
+    def display(self):
+        return {
+            "photos": f"{self.photos:,}",
+            "size": format_size(self.size),
+            "size_note": f"{self.unavailable:,} unavailable" if self.unavailable else "",
+        }
+
+
+def breakdown_rows(kind, groups):
+    if kind in ("camera", "lens"):
+        labels = sorted(groups, key=lambda label: (-groups[label].photos, label.casefold()))
+    else:
+        labels = sorted(groups, reverse=True)
+    return [{"label": label, **groups[label].display()} for label in labels]
+
+
 def render_sheet(root, db):
     template = Path(__file__).with_name("contact_sheet.html").read_text(encoding="utf-8")
     template = template.replace("{{generated_date}}", date.today().isoformat())
@@ -300,10 +354,19 @@ def render_sheet(root, db):
     split = count > PAGE_SIZE
     folder = root / "metadata" / "sheets"
     pages = []
+    archive_totals = Totals()
+    groups = {kind: defaultdict(Totals) for kind in ("camera", "lens", "year", "month")}
     with atomic_file(root / "index.html") as stream:
         stream.write(before.replace("{{count}}", str(count)).encode())
         for month, number, photos in sheet_pages(db, split):
             entries = [sheet_entry(photo, root) for photo in photos]
+            for photo, entry in zip(photos, entries):
+                size = original_size(root, photo["original"])
+                archive_totals.add(size)
+                groups["camera"][entry["camera"]].add(size)
+                groups["lens"][entry["lens"] or "Unknown lens"].add(size)
+                groups["year"][entry["date"][:4]].add(size)
+                groups["month"][entry["date"][:7]].add(size)
             cards = "".join(card(photo, entry) for photo, entry in zip(photos, entries))
             key = f"{month}-{number}"
             if not pages:
@@ -314,7 +377,17 @@ def render_sheet(root, db):
                 with atomic_file(folder / f"{key}.js") as chunk:
                     chunk.write(f"document.currentScript.cards = {script_json(cards)};".encode())
             pages.append({"key": key, "month": month, "entries": entries})
-        stream.write(after.replace("{{pages}}", script_json(pages)).encode())
+        totals = {
+            **archive_totals.display(),
+            "bytes": f"{archive_totals.size:,}",
+            "cameras": f'{len(groups["camera"].keys() - {"Unknown camera"}):,}',
+            "lenses": f'{len(groups["lens"].keys() - {"Unknown lens"}):,}',
+        }
+        for key, value in totals.items():
+            after = after.replace("{{" + key + "}}", value)
+        breakdowns = {kind: breakdown_rows(kind, values) for kind, values in groups.items()}
+        data = script_json({"pages": pages, "breakdowns": breakdowns})
+        stream.write(after.replace("{{archive}}", data).encode())
 
 
 def archive(source, root, custom, author="", license_text=""):

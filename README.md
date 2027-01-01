@@ -69,6 +69,19 @@ These controls use JavaScript and work offline. Keep `metadata/sheets/` with
 `python3 phototek.py --rebuild ~/Pictures/Phototek` with the updated script
 and template. No photos need to be reimported.
 
+### Explore archive statistics
+
+Click any footer total to open the [statistics table](samples/breakdown.png).
+Choose **Camera**, **Lens**, **Year** or **Month** to see how many photos are in
+each group and how much space their originals use. Each month has a single row,
+even when it spans several pages. The table covers the whole archive. Press
+**Esc** or **Close** to return to the same page with your filters intact.
+
+The footer counts distinct known cameras and lenses by name. The table also
+includes photos with unknown equipment so the counts add up. Hover over
+**Original size** for the exact byte count. Unavailable originals still count
+as photos and are flagged alongside the size totals.
+
 ### Photographer, license and lens
 
 Phototek reads the photographer from EXIF Artist, XMP Creator or IPTC By-line.

@@ -30,7 +30,7 @@
   #message, #noFields { text-align: center; margin: 3rem 0 }
   @media (max-width: 950px) {
     .filters:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem }
-    button { grid-column: 1 / -1; justify-self: end }
+    .filters button { grid-column: 1 / -1; justify-self: end }
   }
   @media (max-width: 580px) {
     input[type=search], button { width: 100% }
@@ -53,8 +53,23 @@
   .sheet-footer { justify-content: space-between; gap: .5rem 1rem; margin-top: 2.5rem;
                   padding-top: 1.25rem; color: #615f56 }
   .sheet-footer a:hover { text-decoration: underline }
+  .archive-stats { width: 100%; margin: 0 0 .75rem; padding-bottom: 1.25rem;
+                   border-bottom: 1px solid #cccac3; display: grid; grid-template-columns: repeat(4, 1fr) }
+  .archive-stats button { height: auto; padding: 0; border: 0; border-radius: 0; color: inherit;
+                          font-size: .85rem; display: flex; flex-direction: column; text-align: left; gap: .15rem }
+  .archive-stats button + button { border-left: 1px solid #cccac3; padding-left: 2vw }
+  .archive-stats strong { font-size: 1.4rem; color: #242421; font-variant-numeric: tabular-nums }
+  .archive-stats span { color: #ac321e }
+  .archive-stats span::after { content: " →" }
+  .archive-stats button:is(:hover, :focus-visible) span { text-decoration: underline }
+  .size-note { display: block; font-size: .8rem; color: #98311e; font-style: normal }
+  .size-note:empty { display: none }
+  @media (max-width: 640px) {
+    .archive-stats { grid-template-columns: repeat(2, 1fr); row-gap: 1rem }
+    .archive-stats button:nth-child(odd) { border: 0; padding: 0 }
+  }
   a { color: inherit; text-decoration: none }
-  footer a:first-child, a:hover, .metadata:hover { color: #ac321e }
+  footer a:first-of-type, a:hover, .metadata:hover { color: #ac321e }
   .metadata { margin-left: auto; height: auto; padding: 0; border: 0 }
   nav:not([hidden]) { display: flex; gap: .75rem; align-items: center; margin: -0.5rem 0 1.5rem }
   nav select { max-width: 22rem; margin: 0; flex: 1 }
@@ -72,8 +87,20 @@
   th { font-weight: 600 }
   th[scope=row] { width: 38%; color: #615f56 }
   th[scope=rowgroup] { background: #f2f1ed; color: #98311e; letter-spacing: .03em }
+  #breakdown { width: min(94vw, 40rem) }
+  #breakdown .groups { display: flex; width: 100%; gap: .25rem; background: #f2f1ed; padding: .25rem;
+                       border-radius: .5rem }
+  #breakdown .groups button { flex: 1; padding: 0; border: 0 }
+  #breakdown [aria-pressed=true] { color: white; background: #ac321e }
+  #breakdown thead { color: #615f56; font-size: .8rem }
+  #breakdown tr > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums }
+  #breakdown tbody td:first-of-type, #breakdown tfoot { font-weight: 700 }
+  #breakdown tfoot { background: #f7f6f2 }
+  #breakdown p { text-align: center; margin: 1.5rem 0 2.5rem }
   @media (max-width: 580px) {
     th, td, .dialog-heading { padding: .6rem .75rem }
+    #breakdown :is(th, td) { padding: .6rem .5rem }
+    #breakdown .groups button { font-size: .8rem }
     nav:not([hidden]) { gap: .4rem; flex-wrap: wrap }
     nav select { order: -1; flex-basis: 100%; max-width: none }
     nav button { flex: 1 }
@@ -128,6 +155,20 @@
 <!-- cards -->
 </main>
 <footer class="sheet-footer">
+  <div class="archive-stats" role="group" aria-label="Archive totals">
+    <button type="button" aria-haspopup="dialog" data-group="year">
+      Total photos<strong>{{photos}}</strong><span>By year</span>
+    </button>
+    <button type="button" aria-haspopup="dialog" data-group="month" title="{{bytes}} bytes">
+      Original size<strong>{{size}}</strong><em class="size-note">{{size_note}}</em><span>By month</span>
+    </button>
+    <button type="button" aria-haspopup="dialog" data-group="camera">
+      Cameras<strong>{{cameras}}</strong><span>By camera</span>
+    </button>
+    <button type="button" aria-haspopup="dialog" data-group="lens">
+      Lenses<strong>{{lenses}}</strong><span>By lens</span>
+    </button>
+  </div>
   <a href="https://github.com/adulau/phototek" target="_blank" rel="noopener noreferrer">
     Phototek on GitHub
     <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
@@ -135,6 +176,25 @@
   </a>
   <span>Generated on <time datetime="{{generated_date}}">{{generated_date}}</time></span>
 </footer>
+<dialog id="breakdown" aria-labelledby="breakdown-title">
+  <div class="dialog-heading">
+    <h2 id="breakdown-title">Archive statistics</h2>
+    <button autofocus>Close</button>
+    <div class="groups" role="group" aria-label="Group photos by">
+      <button data-group="camera">Camera</button>
+      <button data-group="lens">Lens</button>
+      <button data-group="year">Year</button>
+      <button data-group="month">Month</button>
+    </div>
+  </div>
+  <p hidden>No photos in this archive.</p>
+  <table aria-label="Archive totals">
+    <colgroup><col style="width:44%"><col style="width:22%"><col></colgroup>
+    <thead><tr><th scope="col"></th><th scope="col">Photos</th><th scope="col">Original size</th></tr></thead>
+    <tbody></tbody>
+    <tfoot><tr><th scope="row">All photos</th><td>{{photos}}</td><td>{{size}}<em class="size-note">{{size_note}}</em></td></tr></tfoot>
+  </table>
+</dialog>
 <dialog id="metadata" aria-labelledby="filename">
   <div class="dialog-heading">
     <h2 id="filename"></h2>
@@ -162,7 +222,7 @@
   </button>
 </dialog>
 <script>
-  const pages = {{pages}};
+  const {pages, breakdowns} = {{archive}};
   const main = document.querySelector("main");
   const firstPage = main.innerHTML;
   const form = document.querySelector("form");
@@ -178,9 +238,8 @@
   let revision = 0;
 
   for (const select of [camera, lens]) {
-    const values = new Set(pages.flatMap(page =>
-      page.entries.map(entry => entry[select.name] || "Unknown lens")));
-    for (const value of [...values].sort((a, b) => a.localeCompare(b))) {
+    const values = breakdowns[select.name].map(row => row.label);
+    for (const value of values.sort((a, b) => a.localeCompare(b))) {
       select.add(new Option(value, value));
     }
   }
@@ -220,6 +279,11 @@
     message.hidden = !text;
   }
 
+  function monthLabel(month) {
+    const date = new Date(month + "-01T12:00:00");
+    return date.toLocaleDateString(undefined, {month: "long", year: "numeric"});
+  }
+
   function monthOptions() {
     period.replaceChildren();
     let group;
@@ -231,8 +295,7 @@
         group.label = year;
         period.append(group);
       }
-      const date = new Date(page.month + "-01T12:00:00");
-      let label = date.toLocaleDateString(undefined, {month: "long", year: "numeric"});
+      let label = monthLabel(page.month);
       if (pages[i - 1]?.month === page.month || pages[i + 1]?.month === page.month) {
         label += " · Page " + page.key.split("-")[2];
       }
@@ -318,6 +381,42 @@
   query.hidden = false;
   form.querySelector(".filters").hidden = false;
   filterPhotos();
+
+  const breakdown = document.getElementById("breakdown");
+  const groupButtons = breakdown.querySelectorAll("[data-group]");
+  function showBreakdown(group) {
+    for (const button of groupButtons) {
+      const selected = button.dataset.group === group;
+      button.setAttribute("aria-pressed", selected);
+      if (selected) breakdown.querySelector("thead th").textContent = button.textContent;
+    }
+    const body = breakdown.querySelector("tbody");
+    body.replaceChildren();
+    for (const item of breakdowns[group]) {
+      const row = body.insertRow();
+      const label = document.createElement("th");
+      label.scope = "row";
+      label.textContent = group === "month" ? monthLabel(item.label) : item.label;
+      row.append(label);
+      row.insertCell().textContent = item.photos;
+      const size = row.insertCell();
+      size.textContent = item.size;
+      if (item.size_note) {
+        const note = document.createElement("em");
+        note.className = "size-note";
+        note.textContent = item.size_note;
+        size.append(note);
+      }
+    }
+    breakdown.querySelector("table").hidden = !total;
+    breakdown.querySelector("p").hidden = !!total;
+    if (!breakdown.open) breakdown.showModal();
+    breakdown.scrollTop = 0;
+  }
+  for (const button of document.querySelectorAll("[data-group]")) {
+    button.onclick = () => showBreakdown(button.dataset.group);
+  }
+  breakdown.querySelector("[autofocus]").onclick = () => breakdown.close();
 
   const viewer = document.getElementById("viewer");
   const image = viewer.querySelector("img");
