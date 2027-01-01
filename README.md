@@ -16,8 +16,9 @@ Use Python 3.11 or newer and [ExifTool](https://exiftool.org/) on your PATH.
 On Debian or Ubuntu, install `libimage-exiftool-perl`. On macOS, run
 `brew install exiftool`. No Python packages are required.
 
-Keep `phototek.py` and `contact_sheet.html` together. Choose a dedicated output
-directory separate from the input. Phototek creates it if needed.
+Keep `phototek.py`, `contact_sheet.html` and the `themes/` directory together.
+Choose a dedicated output directory separate from the input. Phototek creates
+it if needed.
 
 ```sh
 python3 phototek.py /media/LEICA/DCIM ~/Pictures/Phototek \
@@ -32,6 +33,38 @@ Open `~/Pictures/Phototek/index.html` in a browser. Click a photo to open the
 [full-screen viewer](samples/viewer.png), **Original** for the archived file, **JSON** for its sidecar or
 **Metadata** for the full record. The sheet uses relative links and needs no
 server. You can move the archive as a unit.
+
+### Choose a theme
+
+Use the **Theme** menu to switch between **Classic** and [**Dark**](samples/dark.png)
+without changing your filters or current page. The sheet opens in Classic by
+default. Your browser remembers your choice for that archive when local storage
+is available.
+
+Use `--theme` on import or rebuild to set the default for readers who have
+no saved preference. To open an existing archive in Dark by default, run
+
+```sh
+python3 phototek.py --rebuild ~/Pictures/Phototek --theme dark
+```
+
+To add a theme, create a CSS file beside [classic.css](themes/classic.css).
+For example, save the following as `themes/ocean-blue.css` and rebuild the
+sheet to add **Ocean Blue** to the menu.
+
+```css
+:root {
+  --background: #f0f7fa;
+  --accent: #165877;
+  --mark: #20789a;
+}
+```
+
+Start the filename with a lowercase letter and use lowercase letters, digits,
+hyphens or underscores before `.css`. Each theme inherits the Classic layout
+and can override variables or add CSS rules. See [dark.css](themes/dark.css)
+for a full palette. Phototek embeds the styles in `index.html`, so the archive
+works offline without a copy of the `themes/` directory.
 
 ### Browse photos full screen
 
