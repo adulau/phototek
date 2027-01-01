@@ -3,7 +3,9 @@ import json
 import shutil
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import phototek
@@ -47,6 +49,20 @@ def make_sheet(root, large=False):
 
 
 class SheetTests(unittest.TestCase):
+    def test_footer_tracks_generation_date_across_rebuilds(self):
+        with tempfile.TemporaryDirectory() as temp, patch("phototek.date") as clock:
+            root = Path(temp)
+            clock.today.return_value = date(2026, 5, 14)
+            html = make_sheet(root, large=True)
+            self.assertEqual(html.count('href="https://github.com/adulau/phototek"'), 1)
+            self.assertIn('<time datetime="2026-05-14">2026-05-14</time>', html)
+
+            clock.today.return_value = date(2026, 5, 15)
+            phototek.archive(None, root, {})
+            rebuilt = (root / "index.html").read_text(encoding="utf-8")
+            self.assertIn('<time datetime="2026-05-15">2026-05-15</time>', rebuilt)
+            self.assertNotIn("2026-05-14", rebuilt)
+
     def test_rebuild_splits_by_month_and_limits_page_size(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
