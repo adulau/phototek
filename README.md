@@ -60,12 +60,6 @@ and the month menu shows matching pages with their individual counts. The first
 text search reads the other pages to index their metadata in memory, which can
 take a moment for a large collection. It does not load their photographs.
 
-The footer always shows totals for the whole archive. It counts indexed photos
-and distinct camera and lens names, excluding unknown equipment. The size
-includes only the archived originals. Hover over it for the exact byte count.
-If any originals are unavailable, the footer reports how many were excluded
-from the size calculation.
-
 Open **Metadata** on a card to browse the [grouped metadata table](samples/metadata.png).
 Use **Find a field or value** to narrow that table without changing the contact
 sheet filters. **JSON** still opens the original sidecar.
@@ -74,6 +68,19 @@ These controls use JavaScript and work offline. Keep `metadata/sheets/` with
 `index.html` when moving large archives. To update an existing sheet, run
 `python3 phototek.py --rebuild ~/Pictures/Phototek` with the updated script
 and template. No photos need to be reimported.
+
+### Explore archive statistics
+
+Click any footer total to open the [statistics table](samples/breakdown.png).
+Choose **Camera**, **Lens**, **Year** or **Month** to see how many photos are in
+each group and how much space their originals use. Each month has a single row,
+even when it spans several pages. The table covers the whole archive. Press
+**Esc** or **Close** to return to the same page with your filters intact.
+
+The footer counts distinct known cameras and lenses by name. The table also
+includes photos with unknown equipment so the counts add up. Hover over
+**Original size** for the exact byte count. Unavailable originals still count
+as photos and are flagged alongside the size totals.
 
 ### Photographer, license and lens
 

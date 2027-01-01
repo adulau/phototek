@@ -2,8 +2,8 @@
 # Leica DNG integration test
 
 The [three sample photographs](https://foo.be/phototek/sample/), shown as
-resized previews in the [contact sheet](contact-sheet.png), [full-screen viewer](viewer.png)
-and [metadata view](metadata.png), are © Alexandre Dulaunoy
+resized previews in the [contact sheet](contact-sheet.png), [full-screen viewer](viewer.png),
+[metadata view](metadata.png) and [archive statistics](breakdown.png), are © Alexandre Dulaunoy
 and licensed under [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
 
 From the repository root, download the samples into a separate directory.
