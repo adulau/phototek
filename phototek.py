@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Archive DNG photographs and generate an offline contact sheet."""
+"""Archive DNG and JPEG photographs and generate an offline contact sheet."""
 
 import argparse
 import hashlib
@@ -17,6 +17,8 @@ from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
+
+FILE_TYPES = {".dng": "DNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 
 
 def sha256(path):
@@ -48,8 +50,11 @@ def read_tags(path):
     raw = exiftool(path, "-j", "-G1:4", "-a", "-u", "--System:all", "-Orientation#", "-all")
     tags = json.loads(raw)[0]
     tags.pop("SourceFile", None)  # Don't persist the card's mount path.
-    if tags.get("File:FileType") != "DNG" or "ExifTool:Error" in tags:
-        raise ValueError(tags.get("ExifTool:Error", "not a DNG file"))
+    expected = FILE_TYPES[path.suffix.lower()]
+    if tags.get("File:FileType") != expected or "ExifTool:Error" in tags:
+        raise ValueError(tags.get("ExifTool:Error", f"not a {expected} file"))
+    if expected == "JPEG" and not (tags.get("File:ImageWidth") and tags.get("File:ImageHeight")):
+        raise ValueError("missing JPEG image dimensions")
     return tags
 
 
@@ -82,26 +87,44 @@ def first_tag(tags, *keys):
     return ""
 
 
-def credit_preview(data, photo):
+def embedded_credits(tags):
+    return {
+        "author": first_tag(tags, "IFD0:Artist", "XMP-dc:Creator", "IPTC:By-line"),
+        "license": first_tag(tags, "XMP-cc:License", "XMP-xmpRights:UsageTerms"),
+    }
+
+
+def credit_options(author, license_text):
     options = []
-    if photo["author"]:
-        options.extend([f"-EXIF:Artist={photo['author']}", f"-XMP-dc:Creator={photo['author']}"])
-    if photo["license"]:
-        options.append(f"-XMP-xmpRights:UsageTerms={photo['license']}")
-        if photo["license"].startswith(("https://", "http://")):
-            options.append(f"-XMP-cc:License={photo['license']}")
-    if not options:
-        return data
-    # Only the extracted JPEG passes through the writer. Never edit a DNG.
-    return exiftool("-", *options, "-o", "-", data=data)
+    if author:
+        options.extend([f"-EXIF:Artist={author}", f"-XMP-dc:Creator={author}"])
+    if license_text:
+        options.append(f"-XMP-xmpRights:UsageTerms={license_text}")
+        if license_text.startswith(("https://", "http://")):
+            options.append(f"-XMP-cc:License={license_text}")
+    return options
 
 
 def extract_preview(source, photo, target):
+    if photo["tags"].get("File:FileType") == "JPEG":
+        # Browsers can display the original. Only make a copy for new credits.
+        embedded = embedded_credits(photo["tags"])
+        options = credit_options(
+            photo["author"] if not embedded["author"] else "",
+            photo["license"] if not embedded["license"] else "",
+        )
+        if options:
+            with atomic_file(target) as stream:
+                stream.write(exiftool(source, *options, "-o", "-"))
+        return
+
     for tag in ("JpgFromRaw", "PreviewImage", "ThumbnailImage"):
         if any(key.endswith(":" + tag) for key in photo["tags"]):
             data = exiftool(source, "-b", "-" + tag)
             if data.startswith(b"\xff\xd8\xff"):
-                data = credit_preview(data, photo)
+                options = credit_options(photo["author"], photo["license"])
+                if options:
+                    data = exiftool("-", *options, "-o", "-", data=data)
                 with atomic_file(target) as stream:
                     stream.write(data)
                 return
@@ -152,8 +175,7 @@ def import_photo(source, root, custom, author, license_text):
             "taken_at": taken.isoformat(timespec="seconds"),
             "date_source": date_source,
             "original": f"{taken:%Y/%m/%d}/{digest[:16]}_{source.name}",
-            "author": first_tag(tags, "IFD0:Artist", "XMP-dc:Creator", "IPTC:By-line"),
-            "license": first_tag(tags, "XMP-cc:License", "XMP-xmpRights:UsageTerms"),
+            **embedded_credits(tags),
             "custom": custom,
             "tags": tags,
         }
@@ -187,8 +209,12 @@ def card(photo, root):
     preview = f"previews/{digest}.jpg"
     image = "No embedded preview"
     tags = photo["tags"]
-    if (root / preview).is_file():
-        orientation = tags.get("IFD0:Orientation", 1)
+    jpeg = tags.get("File:FileType") == "JPEG"
+    if jpeg and not (root / preview).is_file():
+        preview = quote(photo["original"])
+    if jpeg or (root / preview).is_file():
+        # A standalone JPEG retains EXIF orientation, which the browser applies.
+        orientation = 1 if jpeg else tags.get("IFD0:Orientation", 1)
         rotation = {3: 180, 6: 90, 8: -90}.get(orientation, 0)
         layout = "portrait" if abs(rotation) == 90 else "landscape"
         image = (
@@ -196,7 +222,7 @@ def card(photo, root):
             f'class="{layout}" style="transform:rotate({rotation}deg)" src="{preview}"></a>'
         )
 
-    camera = escape(first_tag(tags, "IFD0:Model") or "Unknown camera")
+    camera = escape(first_tag(tags, "IFD0:Model", "IFD0:Make") or "Unknown camera")
     lens = escape(first_tag(tags, "ExifIFD:LensModel", "Composite:LensID", "ExifIFD:LensInfo"))
     aperture = first_tag(tags, "ExifIFD:FNumber", "ExifIFD:ApertureValue")
     settings = " · ".join(
@@ -274,7 +300,7 @@ def archive(source, root, custom, author="", license_text=""):
                 cache_photo(db, read_sidecar(sidecar))
         if source is not None:
             for path in source.rglob("*"):
-                if path.suffix.lower() != ".dng" or path.is_symlink() or not path.is_file():
+                if path.suffix.lower() not in FILE_TYPES or path.is_symlink() or not path.is_file():
                     continue
                 try:
                     photo = import_photo(path, root, custom, author, license_text)
