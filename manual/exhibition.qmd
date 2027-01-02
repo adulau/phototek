@@ -34,12 +34,12 @@ sudo apt install python3-gi gir1.2-gtk-3.0
 /usr/bin/python3 extensions slideshow --list-monitors
 /usr/bin/python3 extensions slideshow "$A" \
   --monitor external --interval 8 --captions \
-  --meta edit=Away --once
+  --meta edit=Away --theme steidl --once
 ```
 
 `primary` is the default. `external` selects the first non-primary monitor. For a particular screen use its number, starting at zero. If the desktop reports no primary, the first is treated as primary. A missing target stops the show. Some Wayland desktops place windows themselves. Start with `--windowed`, move the window and press **F**.
 
-![A captioned rehearsal with the Typ 246 frame. Check legibility from the back of the room.](figures/slideshow.png){fig-alt="A wide screen showing the beach photograph with the filename, camera, date and credit below."}
+![Try the Steidl theme from the back of the room. A red date sits beside the print. Lexend sets the filename and Literata the equipment and credit. Omit `--theme steidl` for the classic black surround.](figures/slideshow-steidl.png){fig-alt="The Typ 246 beach photograph framed in white with the date in the margin and captions below the image."}
 
 ## Give the operator a cue sheet
 
@@ -92,6 +92,8 @@ python3 extensions slideshow "$A" --meta edit=Away \
 ```
 
 The exporter groups camera pairs and copies one JPEG per frame at the highest usable resolution. It checks JPEG structure with Python alone and tries decoding when Pillow is available. If a candidate fails, it tries the next version. Resolve warnings about missing pictures before leaving the studio.
+
+For the white surround used in rehearsal, add `--theme steidl --captions` to the export. The launcher remembers the theme. Keep the included `fonts/` folder with the player. Lexend and Literata work offline with no font installation on the Pi.
 
 ### Sign off the order
 
@@ -146,8 +148,7 @@ cd "$HOME/Gallery"
 /usr/bin/python3 slideshow.py --list-monitors
 /usr/bin/python3 slideshow.py show --list > "$HOME/wall-list.txt"
 diff -u frames.txt "$HOME/wall-list.txt"
-/usr/bin/python3 slideshow.py show \
-  --monitor primary --interval 8 --captions --once
+sh play.sh --monitor primary --interval 8 --captions --once
 ```
 
 Expect a line such as `0  screen  1920x1080  primary`, no output from `diff` and a captioned pass that exits. Even a projector counts as `primary` when it is the only connected screen. If you see “no graphical display available”, open Terminal on the Pi’s desktop. A successful list checks the selection. Watch the entire pass and check the terminal for skipped images to confirm each frame decodes.
@@ -158,7 +159,7 @@ Run the included [launcher](https://github.com/adulau/phototek/blob/main/manual/
 sh "$HOME/Gallery/play.sh"
 ```
 
-Now the pictures fill the available space without cropping. Captions are off. Both frames of *Away* should repeat in roughly sixteen seconds. Press **Q** to stop. To change the pace, edit `--interval 8` in `play.sh`. Add `--captions` to its Python command if needed. Keep `--once` out of the installation loop.
+The launcher uses the theme and captions chosen at export. Both frames of *Away* should repeat in roughly sixteen seconds. Press **Q** to stop. To change the pace, edit `--interval 8` in `play.sh`. Add `--captions` to its Python command if needed. Keep `--once` out of the installation loop.
 
 ### Start on login
 

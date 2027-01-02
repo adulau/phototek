@@ -52,6 +52,28 @@ press **F** to enter full screen.
 | F | Toggle full screen |
 | Esc or Q | Quit |
 
+### A Steidl-inspired slideshow
+
+```sh
+/usr/bin/python3 extensions slideshow ~/Pictures/Phototek \
+    --theme steidl --captions --interval 8
+```
+
+![A full beach photograph with the date in red in the left margin, a numbered caption and credits below](../samples/slideshow-steidl.png)
+
+*Photograph © Alexandre Dulaunoy, [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).*
+
+The default `--theme classic` fills the screen with black behind the photograph.
+Steidl leaves a white margin around the whole frame. With `--captions`, Lexend
+sets the filename, date and frame number. Literata sets the camera, lens and
+credit below the picture. Leave off `--captions` for a silent wall with no
+text. Press **C** during playback to switch between the two views.
+
+The player loads the [manual's fonts](../manual/fonts) locally for this show.
+If you copy `slideshow.py` on its own, place `Lexend-Regular.ttf`,
+`Literata-Regular.ttf` and `OFL.txt` in a `fonts/` folder beside it.
+The Classic theme and `--list` work without these files.
+
 ### Pick the photos
 
 Check the selection with `--list` using just Python 3.11+ on any computer.
@@ -105,14 +127,18 @@ python3 extensions slideshow ~/Pictures/Phototek --meta show=Hall --list
 python3 extensions slideshow ~/Pictures/Phototek --meta show=Hall \
     --interval 8 --pi-kit ~/Gallery
 python3 extensions slideshow ~/Pictures/Phototek --meta show=Hall \
-    --meta talk=yes --interval 12 --captions --pi-kit ~/Talk.zip
+    --meta talk=yes --interval 12 --theme steidl --captions --pi-kit ~/Talk.zip
 ```
 
 All the [selection filters](#pick-the-photos) work together. Pairing comes
 before `--shuffle` and `--limit`. The chosen sequence is fixed in the kit,
 including any shuffle. Check `frames.txt` for the actual running order.
-The launcher remembers the interval, monitor, captions, windowed mode and
+The launcher remembers the theme, interval, monitor, captions, windowed mode and
 whether you specified `--once`. Leave `--once` off to loop continuously.
+
+With `--theme steidl`, both folder and ZIP exports include `fonts/` with the
+two typefaces and their SIL Open Font License. Keep it beside `slideshow.py`.
+The Pi needs no font installation or network connection for playback.
 
 The exporter compares JPEG dimensions and copies the highest-resolution
 usable candidate per frame without recompression. It checks JPEG structure
