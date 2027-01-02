@@ -79,6 +79,114 @@ class ArchiveTests(unittest.TestCase):
         for record in records:
             self.assertEqual(json.loads(record.read_text())["custom"]["trip"], "first")
 
+    def test_resume_skips_unchanged_files_even_after_rebuild(self):
+        source = self.card / "photo.dng"
+        source.write_bytes(b"photo")
+        self.run_import(author="Alice", license_text="CC BY-SA 4.0")
+        phototek.archive(None, self.output, {})
+        with patch("phototek.import_photo", side_effect=AssertionError("reprocessed unchanged photo")):
+            self.run_import(author="Alice", license_text="CC BY-SA 4.0")
+
+        # Older archives have photos and sidecars but no source checkpoints.
+        with closing(sqlite3.connect(self.metadata / "cache.sqlite3")) as db:
+            db.execute("DROP TABLE imports")
+        with patch("phototek.sha256", wraps=phototek.sha256) as hashed:
+            self.run_import()
+            self.assertEqual(hashed.call_count, 2)
+            self.run_import()
+            self.assertEqual(hashed.call_count, 2)
+
+    def test_resume_processes_only_new_and_changed_files(self):
+        source = self.card / "reused.dng"
+        source.write_bytes(b"old")
+        (self.card / "unchanged.dng").write_bytes(b"unchanged")
+        self.run_import()
+        stamp = source.stat().st_mtime_ns
+        source.write_bytes(b"new")
+        os.utime(source, ns=(stamp, stamp + 2_000_000_000))
+        new = self.card / "another.dng"
+        new.write_bytes(b"another")
+        with patch("phototek.import_photo", wraps=phototek.import_photo) as imported:
+            self.run_import()
+        self.assertCountEqual([call.args[0] for call in imported.call_args_list], [source, new])
+        self.assertEqual({p.read_bytes() for p in self.output.rglob("*.dng")},
+                         {b"old", b"new", b"unchanged", b"another"})
+
+    def test_resume_after_interrupt_retries_unfinished_file(self):
+        for name in ("a.dng", "b.dng"):
+            (self.card / name).write_text(name)
+        copy = phototek.shutil.copyfileobj
+        copied = []
+
+        def interrupt_second(src, out):
+            copied.append(Path(src.name))
+            if len(copied) == 2:
+                out.write(src.read(1))
+                self.assertEqual(len(list(self.output.rglob("*.dng"))), 1)
+                raise KeyboardInterrupt
+            copy(src, out)
+
+        with patch("phototek.shutil.copyfileobj", side_effect=interrupt_second):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_import()
+        self.assertFalse(list(self.output.rglob("*.part")))
+        with patch("phototek.import_photo", wraps=phototek.import_photo) as imported:
+            self.run_import()
+        self.assertEqual([call.args[0] for call in imported.call_args_list], copied[1:])
+        self.assertEqual((self.output / "index.html").read_text().count("<article>"), 2)
+
+    def test_publish_without_hard_links_preserves_conflicting_original(self):
+        staged = self.card / "staged"
+        dest = self.card / "original"
+        staged.write_bytes(b"photo")
+        with patch("phototek.os.link", side_effect=OSError("unsupported")):
+            phototek.publish_original(staged, dest)
+            staged.write_bytes(b"other")
+            with self.assertRaises(FileExistsError):
+                phototek.publish_original(staged, dest)
+        self.assertEqual(dest.read_bytes(), b"photo")
+
+    def test_resume_rechecks_outputs_and_retries_failed_imports(self):
+        (self.card / "photo.dng").write_bytes(b"photo")
+        self.run_import()
+        dest = next(self.output.rglob("*.dng"))
+        dest.unlink()
+        self.run_import()
+        self.assertEqual(dest.read_bytes(), b"photo")
+        sidecar = next(self.metadata.glob("*.json"))
+        record = json.loads(sidecar.read_text())
+        record["custom"]["city"] = "Luxembourg"
+        sidecar.write_text(json.dumps(record))
+        self.run_import()
+        self.assertIn("Luxembourg", (self.output / "index.html").read_text())
+
+        with patch("phototek.copy_original", side_effect=OSError("read failed")):
+            self.assertIn("read failed", self.run_import(expected=1, force=True))
+        with patch("phototek.sha256", wraps=phototek.sha256) as hashed:
+            self.run_import()
+            self.assertEqual(hashed.call_count, 2)
+
+    def test_force_rechecks_bytes_and_refreshes_tags_without_replacing_custom_fields(self):
+        (self.card / "photo.dng").write_bytes(b"photo")
+        self.run_import({"trip": "first"}, author="Alice")
+        self.tags["IFD0:Model"] = "Updated camera"
+        with (patch("phototek.sha256", wraps=phototek.sha256) as hashed,
+              patch("phototek.extract_preview") as preview):
+            self.run_import({"trip": "second"}, author="Bob", force=True)
+            self.assertEqual(hashed.call_count, 2)
+            preview.assert_called_once()
+        record = json.loads(next(self.metadata.glob("*.json")).read_text())
+        self.assertEqual(record["tags"], self.tags)
+        self.assertEqual(record["custom"], {"trip": "first"})
+        self.assertEqual(record["author"], "Alice")
+        self.assertEqual(len(list(self.output.rglob("*.dng"))), 1)
+
+    def test_force_requires_input(self):
+        result = subprocess.run([sys.executable, phototek.__file__, "--force", "--rebuild", self.output],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--force requires an input directory", result.stderr)
+
     def test_incremental_import_escape_and_rebuild(self):
         photo = self.card / "a & #1.dng"
         photo.write_bytes(b"one")
@@ -206,8 +314,9 @@ class LeicaTests(unittest.TestCase):
                 sys.executable, phototek.__file__, samples, output, "--meta", "set=Leica",
                 "--author", "Alexandre Dulaunoy", "--license", "CC BY-SA 4.0",
             ]
-            for _ in range(2):
-                subprocess.run(command, check=True)
+            for options, skipped in [([], 0), ([], 3), (["--force"], 0), ([], 3)]:
+                result = subprocess.run([*command, *options], check=True, capture_output=True, text=True)
+                self.assertIn(f"Processed {3 - skipped}, skipped {skipped} unchanged, failed 0.", result.stdout)
             subprocess.run([sys.executable, phototek.__file__, "--rebuild", output], check=True)
             sheet = (output / "index.html").read_text()
             self.assertEqual(sheet.count("<article>"), 3)

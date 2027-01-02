@@ -70,6 +70,9 @@ class JpegTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
         self.assertEqual((self.output / path).read_bytes(), original)
 
+        (self.output / preview).unlink()
+        self.assertEqual(self.run_import(), sheet)
+        self.assertTrue((self.output / preview).is_file())
         self.assertEqual(phototek.archive(None, self.output, {}), 0)
         self.assertEqual((self.output / "index.html").read_text(encoding="utf-8"), sheet)
         with closing(sqlite3.connect(self.output / "metadata/cache.sqlite3")) as db:

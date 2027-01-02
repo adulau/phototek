@@ -25,10 +25,12 @@ done
 python3 -m unittest -v
 ```
 
-The test imports that directory twice and verifies the dates, original bytes,
-camera and lens data, custom fields, JPEG credits and contact sheet links. The temporary
-archive is removed after the test. The downloaded files remain available for
-another run. To make a sheet you can browse, use a separate output directory.
+The test imports the directory, checks that a second run skips all three DNGs,
+forces a reimport and checks that the next run skips them again. It verifies
+dates, original bytes, camera and lens data, custom fields, JPEG credits and
+contact sheet links. The test removes the temporary archive and leaves the
+downloaded files available for another run. To make a sheet you can browse,
+use a separate output directory.
 
 ```sh
 python3 phototek.py "$PHOTOTEK_SAMPLES" ~/Pictures/Phototek-sample \

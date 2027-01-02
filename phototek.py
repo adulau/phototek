@@ -35,13 +35,13 @@ def sha256(path):
 
 
 @contextmanager
-def atomic_file(path):
-    """Publish a complete generated file, even when replacing an older sheet."""
-    temp = NamedTemporaryFile(dir=path.parent, delete=False)
+def atomic_file(path, *, publish=os.replace):
+    """Stage writes beside their target so only complete files are published."""
+    temp = NamedTemporaryFile(dir=path.parent, prefix=".phototek-", suffix=".part", delete=False)
     try:
         with temp:
             yield temp
-        os.replace(temp.name, path)
+        publish(temp.name, path)
     finally:
         Path(temp.name).unlink(missing_ok=True)
 
@@ -139,22 +139,35 @@ def extract_preview(source, photo, target):
     print(f"{source}: no embedded JPEG", file=sys.stderr)
 
 
+def publish_original(staged, dest):
+    """Make a verified copy visible without replacing a competing destination."""
+    try:
+        os.link(staged, dest)
+    except FileExistsError:
+        raise
+    except OSError:
+        # On volumes without hard links (e.g. FAT), reserve the name exclusively.
+        with dest.open("xb"):
+            pass
+        try:
+            os.replace(staged, dest)
+        except OSError:
+            dest.unlink(missing_ok=True)
+            raise
+
+
 def copy_original(source, dest, digest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
         if sha256(dest) != digest:
             raise ValueError(f"refusing to overwrite different bytes at {dest}")
         return
-    with source.open("rb") as src:
-        out = dest.open("xb")
-        try:
-            with out:
-                shutil.copyfileobj(src, out)
-            if sha256(dest) != digest:
-                raise ValueError(f"copy verification failed for {dest}")
-        except BaseException:
-            dest.unlink(missing_ok=True)
-            raise
+    # A hard stop during copying must not leave a partial file at the final name.
+    with atomic_file(dest, publish=publish_original) as out, source.open("rb") as src:
+        shutil.copyfileobj(src, out)
+        out.flush()
+        if sha256(Path(out.name)) != digest:
+            raise ValueError(f"copy verification failed for {dest}")
 
 
 def read_sidecar(path):
@@ -166,13 +179,22 @@ def read_sidecar(path):
     return photo
 
 
-def import_photo(source, root, custom, author, license_text):
+def original_path(root, original):
+    dest = root / original
+    if not dest.resolve().is_relative_to(root):
+        raise ValueError(f"invalid original path: {original}")
+    return dest
+
+
+def import_photo(source, root, custom, author, license_text, force=False):
     digest = sha256(source)
     sidecar = root / "metadata" / f"{digest}.json"
     preview = root / "previews" / f"{digest}.jpg"
     if sidecar.exists():
         photo = read_sidecar(sidecar)
-        updated = False
+        updated = force
+        if force:
+            photo["tags"] = read_tags(source)
     else:
         updated = True
         tags = read_tags(source)
@@ -188,9 +210,7 @@ def import_photo(source, root, custom, author, license_text):
             "tags": tags,
         }
 
-    dest = root / photo["original"]
-    if not dest.resolve().is_relative_to(root):
-        raise ValueError(f"invalid original path in {sidecar}")
+    dest = original_path(root, photo["original"])
     copy_original(source, dest, digest)
     for key, fallback in (("author", author), ("license", license_text)):
         if not photo[key] and fallback:
@@ -209,6 +229,79 @@ def cache_photo(db, photo):
         "INSERT OR REPLACE INTO photos VALUES (?, ?, ?, ?)",
         (photo["sha256"], photo["taken_at"], photo["original"], json.dumps(photo)),
     )
+
+
+def file_stamp(info):
+    # Store as text so even unsigned 64-bit inode numbers fit in SQLite.
+    return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+
+
+def output_stamp(root, digest, original):
+    dest = original_path(root, original)
+    sidecar = root / "metadata" / f"{digest}.json"
+    preview = root / "previews" / f"{digest}.jpg"
+    # Plain JPEGs and DNGs without embedded images legitimately have no preview.
+    try:
+        preview_stamp = file_stamp(preview.stat())
+    except FileNotFoundError:
+        preview_stamp = ""
+    return (file_stamp(dest.stat()), file_stamp(sidecar.stat()), preview_stamp)
+
+
+def already_imported(db, root, key, stamp, author, license_text):
+    row = db.execute("""
+        SELECT sha256, original, original_stamp, sidecar_stamp, preview_stamp
+        FROM imports JOIN photos USING (sha256)
+        WHERE source_key = ? AND source_stamp = ?
+          AND (has_author OR ?) AND (has_license OR ?)
+    """, (key, stamp, not author, not license_text)).fetchone()
+    if not row:
+        return False
+    digest, original, *saved = row
+    try:
+        return output_stamp(root, digest, original) == tuple(saved)
+    except FileNotFoundError:
+        return False
+
+
+def import_directory(db, source, root, custom, author, license_text, force):
+    processed = skipped = failures = 0
+    for path in source.rglob("*"):
+        if path.suffix.lower() not in FILE_TYPES:
+            continue
+        # The archive may be shared. Keep the card's mount path out of SQLite.
+        key = hashlib.sha256(os.fsencode(path)).digest()
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            stamp = file_stamp(info)
+            if not force and already_imported(db, root, key, stamp, author, license_text):
+                skipped += 1
+                continue
+            photo = import_photo(path, root, custom, author, license_text, force)
+            if file_stamp(path.lstat()) != stamp:
+                raise ValueError("source changed during import, retry this file")
+            outputs = output_stamp(root, photo["sha256"], photo["original"])
+        except (OSError, ValueError, KeyError) as error:
+            with db:
+                db.execute("DELETE FROM imports WHERE source_key = ?", (key,))
+            print(f"{path}: {error}", file=sys.stderr)
+            failures += 1
+            continue
+
+        # Commit each verified photo and its checkpoint together, before the next file.
+        with db:
+            cache_photo(db, photo)
+            db.execute("""
+                INSERT OR REPLACE INTO imports
+                (source_key, source_stamp, sha256, original_stamp, sidecar_stamp, preview_stamp,
+                 has_author, has_license) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (key, stamp, photo["sha256"], *outputs, bool(photo["author"]), bool(photo["license"])))
+        processed += 1
+        print(f"{path} -> {photo['original']}")
+    print(f"Processed {processed}, skipped {skipped} unchanged, failed {failures}.")
+    return failures
 
 
 def sheet_entry(photo, root):
@@ -441,7 +534,7 @@ def render_sheet(root, db, theme="classic", mode=None):
         stream.write(after.replace("{{archive}}", data).encode())
 
 
-def archive(source, root, custom, author="", license_text="", theme="classic", mode=None):
+def archive(source, root, custom, author="", license_text="", theme="classic", mode=None, force=False):
     root = root.resolve()
     if source is not None:
         source = source.resolve()
@@ -461,26 +554,22 @@ def archive(source, root, custom, author="", license_text="", theme="classic", m
     (root / "previews").mkdir(exist_ok=True)
     cache = metadata / "cache.sqlite3"
     failures = 0
-    with closing(sqlite3.connect(cache)) as db, db:
+    with closing(sqlite3.connect(cache)) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS photos (
             sha256 TEXT PRIMARY KEY, taken_at TEXT, original TEXT, data TEXT
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS imports (
+            source_key BLOB PRIMARY KEY, source_stamp TEXT, sha256 TEXT,
+            original_stamp TEXT, sidecar_stamp TEXT, preview_stamp TEXT,
+            has_author INTEGER, has_license INTEGER
+        )""")
         if source is None or not db.execute("SELECT 1 FROM photos LIMIT 1").fetchone():
-            db.execute("DELETE FROM photos")
-            for sidecar in metadata.glob("*.json"):
-                cache_photo(db, read_sidecar(sidecar))
+            with db:
+                db.execute("DELETE FROM photos")
+                for sidecar in metadata.glob("*.json"):
+                    cache_photo(db, read_sidecar(sidecar))
         if source is not None:
-            for path in source.rglob("*"):
-                if path.suffix.lower() not in FILE_TYPES or path.is_symlink() or not path.is_file():
-                    continue
-                try:
-                    photo = import_photo(path, root, custom, author, license_text)
-                except (OSError, ValueError, KeyError) as error:
-                    print(f"{path}: {error}", file=sys.stderr)
-                    failures += 1
-                    continue
-                cache_photo(db, photo)
-                print(f"{path} -> {photo['original']}")
+            failures = import_directory(db, source, root, custom, author, license_text, force)
         render_sheet(root, db, theme, mode)
     return int(bool(failures))
 
@@ -498,6 +587,8 @@ def main():
     source.add_argument("input", type=Path, nargs="?", help="camera card or input directory")
     source.add_argument("--rebuild", action="store_true", help="refresh cache and sheet from JSON")
     parser.add_argument("output", type=Path, help="dedicated photo archive directory")
+    parser.add_argument("--force", "--force-reimport", action="store_true",
+                        help="recheck all files and refresh tags and previews (default: skip unchanged files)")
     themes = theme_names()
     parser.add_argument("--theme", choices=[*themes, *LEGACY_THEMES], default="classic",
                         metavar="{" + ",".join(themes) + "}",
@@ -509,11 +600,13 @@ def main():
     parser.add_argument("--meta", type=field, action="append", default=[], metavar="KEY=VALUE",
                         help="custom field for new photos (repeatable)")
     args = parser.parse_args()
+    if args.rebuild and args.force:
+        parser.error("--force requires an input directory")
     if args.rebuild and (args.meta or args.author or args.license):
         parser.error("metadata options require an input directory")
     try:
         return archive(args.input, args.output, dict(args.meta), args.author, args.license,
-                       theme=args.theme, mode=args.mode)
+                       theme=args.theme, mode=args.mode, force=args.force)
     except (OSError, ValueError, KeyError, sqlite3.Error) as error:
         parser.exit(1, f"phototek: {error}\n")
 
