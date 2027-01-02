@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import base64
 import json
 import shutil
 import tempfile
@@ -81,6 +82,19 @@ def file_bytes(root):
 
 
 class SheetTests(unittest.TestCase):
+    def test_steidl_fonts_travel_with_the_index_even_when_classic_is_default(self):
+        with tempfile.TemporaryDirectory() as temp:
+            html = make_sheet(Path(temp), large=True)
+        fonts = phototek.THEME_DIR / "fonts"
+        steidl = html.split('<style data-theme="steidl" media="not all">', 1)[1].split("</style>", 1)[0]
+        self.assertIn((fonts / "OFL.txt").read_text(encoding="utf-8"), steidl)
+        self.assertNotIn('url("fonts/', steidl)
+        for name in ("Lexend-Regular", "Lexend-Bold", "Literata-Regular"):
+            encoded = base64.b64encode((fonts / f"{name}.woff2").read_bytes()).decode("ascii")
+            url = f"data:font/woff2;base64,{encoded}"
+            self.assertEqual(steidl.count(url), 1, name)
+            self.assertEqual(html.count(url), 1, name)
+
     def assert_archive_size(self, root):
         size = file_bytes(root)
         html = (root / "index.html").read_text(encoding="utf-8")
@@ -451,6 +465,27 @@ class BrowserTests(unittest.TestCase):
         page.set_viewport_size({"width": 320, "height": 740})
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
         self.assertEqual(first.locator(".frame").bounding_box()["width"], first.bounding_box()["width"])
+
+    def test_switch_to_steidl_loads_the_manual_pairing_offline(self):
+        page = self.page
+        requests = []
+        page.on("request", lambda request: requests.append(request.resource_type))
+        page.set_content(make_sheet(self.root))
+        picker = page.get_by_role("combobox", name="Theme")
+        original = page.locator("h1").evaluate("el => getComputedStyle(el).fontFamily")
+        picker.select_option("steidl")
+        families = page.evaluate("""async () => {
+            await document.fonts.ready;
+            return Array.from(document.fonts, face => [face.family, face.status]);
+        }""")
+        self.assertIn(["Lexend", "loaded"], families)
+        self.assertIn(["Literata", "loaded"], families)
+        for selector, family in [("h1", "Lexend"), ("article h2", "Lexend"), ("article .custom", "Literata")]:
+            font = page.locator(selector).first.evaluate("el => getComputedStyle(el).fontFamily")
+            self.assertEqual(font.split(",")[0], family)
+        self.assertNotIn("font", requests)
+        picker.select_option("classic")
+        self.assertEqual(page.locator("h1").evaluate("el => getComputedStyle(el).fontFamily"), original)
 
     def test_steidl_modes_and_responsive_dates_preserve_the_selection(self):
         make_sheet(self.root)

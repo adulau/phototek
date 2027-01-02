@@ -62,8 +62,26 @@ jobs:
       - name: Render the Leica sample archive
         run: |
           python phototek.py "$RUNNER_TEMP/phototek-samples" "$RUNNER_TEMP/slideshow"
-          python phototek.py --jpeg-cache "$RUNNER_TEMP/slideshow"
+          python phototek.py --jpeg-cache "$RUNNER_TEMP/slideshow" --theme steidl
           mv "$RUNNER_TEMP/slideshow/previews" "$RUNNER_TEMP/embedded-previews"
+
+      - name: Open the Steidl sheet from disk without a network or JavaScript
+        run: |
+          python - "$RUNNER_TEMP/slideshow/index.html" <<'PY'
+          import shutil
+          import sys
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+              page = browser.new_page(offline=True, java_script_enabled=False)
+              page.goto(Path(sys.argv[1]).as_uri())
+              assert page.locator("article").count() == 4
+              fonts = page.evaluate("async () => Array.from(await document.fonts.ready, f => [f.family, f.status])")
+              assert ["Lexend", "loaded"] in fonts and ["Literata", "loaded"] in fonts, fonts
+              browser.close()
+          PY
 
       - name: Print two sheets from the cached JPEGs
         run: |

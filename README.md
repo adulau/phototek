@@ -185,11 +185,17 @@ On wide screens, the first photo matching your filters on each page appears
 larger, with its caption alongside. On phones, captions sit below each photo.
 Use `--theme magnum` with `--mode light`, `--mode dark` or `--mode system`.
 
-The [Steidl theme](themes/steidl.css) shares the serif titles and red margin
-notes of the [Phototek manual](https://adulau.github.io/phototek/selection.html).
+The [Steidl theme](themes/steidl.css) pairs Lexend headings and controls
+with Literata captions and credits, following the [Phototek manual](https://adulau.github.io/phototek/selection.html).
 Both draw on [Victor Balko’s design for Steidl Publishers](https://www.victorbalko.com/steidl-ci/index.html).
 Capture dates run beside the photographs on wide screens and below them on phones.
-Use `--theme steidl` to follow the system, or add `--mode light` or `--mode dark`.
+Phototek embeds the [compressed fonts](themes/fonts/) and their licence once in
+`index.html`. You can switch to Steidl offline without installing fonts or running a server.
+Rebuild an existing sheet to get the new typefaces.
+
+```sh
+python3 phototek.py --rebuild ~/Pictures/Phototek --theme steidl
+```
 
 Use `--theme` and `--mode` on import or rebuild to set defaults for readers
 without saved preferences. To open an existing archive in Fondation with a
@@ -488,6 +494,7 @@ how to review and test a change, and guidance you can share with an AI agent.
 
 The Phototek code, templates, tests and documentation are licensed under the
 [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
+Lexend and Literata are distributed under the [SIL Open Font License 1.1](themes/fonts/OFL.txt).
 
 The four sample photographs, including their previews in the screenshots,
 are © Alexandre Dulaunoy and licensed under
