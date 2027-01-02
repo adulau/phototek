@@ -248,6 +248,12 @@ Use **←** and **→** or the on-screen arrows to move through the filtered pho
 in contact sheet order, even across months. The counter excludes DNGs without
 a preview. Navigation stops at the first and last photo.
 
+Click **Metadata** in the upper right to open the same
+[searchable table](samples/viewer-metadata.png) as on the photo card.
+Use **Find a field or value** to search both originals of a DNG and JPG pair.
+Click **Close** to return to the same photo in full screen. Your position and
+filters stay unchanged, even if you viewed a photo from another month.
+
 Use **DNG ↓** or **JPG ↓** in the caption to download either original without
 leaving the viewer. Single files have an **Original ↓** link. These links
 follow the current photo even when the viewer displays a cached preview.

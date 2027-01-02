@@ -148,6 +148,8 @@ html:has(#viewer[open]) { overflow: hidden }
 #viewer button:enabled:hover, #viewer button:focus-visible { background: white; color: #10100f }
 #viewer svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2 }
 #closeViewer { top: var(--gap); right: var(--gap) }
+#viewer #viewerMetadata { top: var(--gap); right: calc(var(--gap) + 3.5rem); width: auto;
+                          display: flex; gap: .4rem; border-radius: 2rem; padding: 0 1rem }
 #previous, #next { top: 50%; translate: 0 -50% }
 #previous { left: var(--gap) }
 #next { right: var(--gap) }
