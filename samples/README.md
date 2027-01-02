@@ -11,7 +11,8 @@ The screenshots show resized previews in all four themes.
 - Magnum ([light](magnum-light.png) and [dark](magnum-dark.png))
 
 Other screenshots show the [full-screen viewer](viewer.png),
-[metadata view](metadata.png) and [archive statistics](breakdown.png).
+[metadata view](metadata.png), [archive statistics](breakdown.png) and
+[Linux slideshow](slideshow.png).
 
 The [GitHub Actions workflow](../.github/workflows/tests.yml) caches the DNGs
 outside the checkout and verifies them against [SHA256SUMS](SHA256SUMS)

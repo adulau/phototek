@@ -285,12 +285,33 @@ or ExifTool using this command.
 python3 phototek.py --rebuild ~/Pictures/Phototek
 ```
 
+## Optional extensions
+
+Run `python3 extensions` to list standalone tools that read your archive.
+The [Linux slideshow](extensions/README.md) plays photos full-screen on
+the primary monitor or an external display. The importer and contact
+sheet work without any extensions.
+
+On Debian or Ubuntu, install `python3-gi` and `gir1.2-gtk-3.0` for playback.
+Omit `--monitor external` to use your primary display.
+
+```sh
+/usr/bin/python3 extensions slideshow --list-monitors
+/usr/bin/python3 extensions slideshow ~/Pictures/Phototek \
+    --monitor external --interval 8 --shuffle --captions
+```
+
+Press **Space** to pause, **←** or **→** to navigate and **Esc** to quit.
+See the [slideshow guide](extensions/README.md) for filters, a screenshot
+and instructions for [adding an extension](extensions/README.md#add-an-extension).
+
 ## Tests
 
 The [Tests workflow](https://github.com/adulau/phototek/actions/workflows/tests.yml)
 runs on pull requests and pushes to `main`. You can also start it manually
 from GitHub Actions. It runs the full suite on Python 3.11, including the
-Chromium browser tests and the three Leica DNGs.
+Chromium browser tests and the three Leica DNGs. It also plays the three
+photos with the system Python and GTK on a virtual Linux display.
 
 Run `python3 -m unittest -v` for offline tests, including JPEG imports with
 ExifTool. The optional browser test runs when Python Playwright is installed
