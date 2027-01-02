@@ -124,8 +124,10 @@ def extract_preview(source, photo, target):
             photo["license"] if not embedded["license"] else "",
         )
         if options:
+            # Allow ExifTool to omit malformed MakerNotes (e.g. Leica UnknownBlock)
+            # only when writing the credited copy. Read the original strictly.
             with atomic_file(target) as stream:
-                stream.write(exiftool(source, *options, "-o", "-"))
+                stream.write(exiftool(source, "-m", *options, "-o", "-"))
         return
 
     for tag in ("JpgFromRaw", "PreviewImage", "ThumbnailImage"):
