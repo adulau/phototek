@@ -47,11 +47,17 @@ local storage is available.
 | Classic | [Original contact sheet](samples/contact-sheet.png) | [Dark contact sheet](samples/dark.png) |
 | Fondation | [Pastel exhibition cards](samples/fondation-light.png) | [Dark exhibition cards](samples/fondation-dark.png) |
 | Leica | [Black on white](samples/leica-light.png) | [White on black](samples/leica-dark.png) |
+| Magnum | [White with teal captions](samples/magnum-light.png) | [Charcoal with teal captions](samples/magnum-dark.png) |
 
 Inspired by [Leica Camera](https://leica-camera.com/en-int), the [Leica theme](themes/leica.css)
 pairs a red dot with black-and-white controls. Photos keep their original colours.
 Use `--theme leica` to follow the operating system or choose **Light** or **Dark**
 from the **Mode** menu.
+
+The [Magnum theme](themes/magnum.css) takes inspiration from [Magnum Photos](https://www.magnumphotos.com/).
+On wide screens, the first photo matching your filters on each page appears
+larger, with its caption alongside. On phones, captions sit below each photo.
+Use `--theme magnum` with `--mode light`, `--mode dark` or `--mode system`.
 
 Use `--theme` and `--mode` on import or rebuild to set defaults for readers
 without saved preferences. To open an existing archive in Fondation with a

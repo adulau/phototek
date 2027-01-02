@@ -284,6 +284,44 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(page.locator("article img").first.evaluate("img => getComputedStyle(img).filter"), "none")
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
 
+    def test_magnum_features_the_first_match_across_modes(self):
+        make_sheet(self.root)
+        phototek.archive(None, self.root, {}, theme="magnum")
+        page = self.page
+        page.emulate_media(color_scheme="light")
+        self.open_sheet()
+        mode = page.get_by_role("combobox", name="Mode")
+        self.assertEqual(page.get_by_role("combobox", name="Theme").input_value(), "magnum")
+        self.assertEqual(mode.input_value(), "system")
+
+        def palette():
+            return page.evaluate("""() => [
+                getComputedStyle(document.body).backgroundColor,
+                getComputedStyle(document.querySelector("article time")).color
+            ]""")
+
+        cards = page.locator("article:visible")
+        first = cards.first
+        self.assertEqual(first.locator("h2").inner_text(), "3.jpg")
+        lead_width = first.locator(".frame").bounding_box()["width"]
+        page.get_by_role("combobox", name="Camera").select_option("A & B")
+        light = palette()
+        page.emulate_media(color_scheme="dark")
+        dark = palette()
+        self.assertNotEqual(light, dark)
+        mode.select_option("light")
+        self.assertEqual(palette(), light)
+        page.emulate_media(color_scheme="light")
+        mode.select_option("dark")
+        self.assertEqual(palette(), dark)
+        self.assertEqual(cards.locator("h2").all_text_contents(), ["1.jpg", "0.jpg"])
+        self.assertEqual(first.locator(".frame").bounding_box()["width"], lead_width)
+        self.assertLess(cards.last.locator(".frame").bounding_box()["width"], lead_width)
+
+        page.set_viewport_size({"width": 320, "height": 740})
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.assertEqual(first.locator(".frame").bounding_box()["width"], first.bounding_box()["width"])
+
     def test_legacy_theme_choices_migrate_to_two_menus(self):
         make_sheet(self.root)
         self.open_sheet()
