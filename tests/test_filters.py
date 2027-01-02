@@ -452,6 +452,40 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
         self.assertEqual(first.locator(".frame").bounding_box()["width"], first.bounding_box()["width"])
 
+    def test_steidl_modes_and_responsive_dates_preserve_the_selection(self):
+        make_sheet(self.root)
+        phototek.archive(None, self.root, {}, theme="steidl")
+        page = self.page
+        page.emulate_media(color_scheme="light")
+        self.open_sheet()
+        mode = page.get_by_role("combobox", name="Mode")
+        self.assertEqual(page.get_by_role("combobox", name="Theme").input_value(), "steidl")
+        self.assertEqual(mode.input_value(), "system")
+        page.get_by_role("combobox", name="Camera").select_option("C")
+        card = page.locator("article:visible")
+        stamp = card.locator("time")
+
+        def palette():
+            return stamp.evaluate("""el => [
+                getComputedStyle(document.body).backgroundColor, getComputedStyle(el).color
+            ]""")
+
+        light = ["rgb(255, 255, 255)", "rgb(180, 40, 26)"]
+        dark = ["rgb(20, 20, 20)", "rgb(255, 136, 123)"]
+        self.assertEqual(palette(), light)
+        page.emulate_media(color_scheme="dark")
+        self.assertEqual(palette(), dark)
+        mode.select_option("light")
+        self.assertEqual(palette(), light)
+        page.emulate_media(color_scheme="light")
+        mode.select_option("dark")
+        self.assertEqual(palette(), dark)
+        self.assertEqual(stamp.evaluate("el => getComputedStyle(el).writingMode"), "vertical-rl")
+        page.set_viewport_size({"width": 320, "height": 740})
+        self.assertEqual(stamp.evaluate("el => getComputedStyle(el).writingMode"), "horizontal-tb")
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.assertEqual(card.locator("h2").inner_text(), "2.jpg")
+
     def test_legacy_theme_choices_migrate_to_two_menus(self):
         make_sheet(self.root)
         self.open_sheet()

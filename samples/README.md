@@ -10,6 +10,7 @@ JPEG that Phototek renders from the Leica M Monochrom (Typ 246) DNG.
 - Fondation ([light](fondation-light.png) and [dark](fondation-dark.png))
 - Leica ([light](leica-light.png) and [dark](leica-dark.png))
 - Magnum ([light](magnum-light.png) and [dark](magnum-dark.png))
+- Steidl ([light](steidl-light.png) and [dark](steidl-dark.png))
 
 Other screenshots show the [full-screen viewer](viewer.png), the metadata
 table [on a card](metadata.png) and [in full screen](viewer-metadata.png),
@@ -83,4 +84,4 @@ python3 phototek.py "$PHOTOTEK_SAMPLES" ~/Pictures/Phototek-sample \
 
 Open `~/Pictures/Phototek-sample/index.html` and use **Theme** and **Mode**
 to switch views. The screenshots use a browser width of 1680 pixels for
-Classic, Fondation and Leica, and 1366 pixels for Magnum.
+Classic, Fondation, Leica and Steidl, and 1366 pixels for Magnum.
