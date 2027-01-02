@@ -543,6 +543,40 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(page.locator("#period").input_value(), "2")
         self.assertEqual(page.get_by_role("combobox", name="Lens").input_value(), "85 mm")
 
+    def test_cached_preview_and_fallback_after_removal(self):
+        page = self.page
+        make_sheet(self.root)
+        digest = f"{3:064x}"
+        path = self.root / "metadata" / f"{digest}.json"
+        photo = json.loads(path.read_text())
+        photo["tags"].update({"File:FileType": "DNG", "IFD0:Orientation": 6})
+        preview = f"previews/{digest}.jpg"
+        cached = f"jpeg-cache/{digest}.jpg"
+        (self.root / preview).write_bytes(JPEG)
+        (self.root / "jpeg-cache").mkdir()
+        (self.root / cached).write_bytes(JPEG)
+        photo["jpeg_cache"] = {"path": cached, "bytes": len(JPEG), "width": 12, "height": 8, "quality": 92}
+        path.write_text(json.dumps(photo))
+        phototek.archive(None, self.root, {})
+        self.open_sheet()
+        card = page.locator("article").first
+        card.locator(".metadata").click()
+        self.assertIn("12 × 8 px", page.locator("#metadata").inner_text())
+        page.keyboard.press("Escape")
+        for expected, rotation in ((cached, "0deg"), (preview, "90deg")):
+            if expected == preview:
+                # The static page still references the cache after it is cleared.
+                (self.root / cached).unlink()
+                page.reload()
+            page.wait_for_function('document.querySelector(".frame img").naturalWidth === 12')
+            self.assertEqual(card.locator(".frame a").get_attribute("href"), expected)
+            self.assertIn(rotation, card.locator("img").get_attribute("style"))
+            card.locator(".frame a").click()
+            page.wait_for_function('document.querySelector("#viewer img").naturalWidth === 12')
+            self.assertEqual(page.locator("#viewer img").get_attribute("src"), expected)
+            self.assertIn(rotation, page.locator("#viewer img").get_attribute("style"))
+            page.get_by_label("Close viewer").click()
+
     def test_viewer_without_fullscreen_api_skips_missing_previews(self):
         page = self.page
         make_sheet(self.root)

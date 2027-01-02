@@ -6,6 +6,7 @@ import argparse
 import json
 import random
 import re
+import stat
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -21,6 +22,7 @@ class Slide:
     lens: str
     credit: str
     orientation: int
+    fallback: "Slide | None" = None
 
 
 def display_tags(tags):
@@ -65,16 +67,30 @@ def read_slide(root, sidecar, args):
         if query.casefold() not in value.casefold():
             return None
 
+    credit = " · ".join(filter(None, (author, photo.get("license"))))
+    details = (taken, photo["filename"], camera, lens, credit)
     image = archive_path(root, f"previews/{digest}.jpg")
-    if not image.is_file():
-        if tags.get("File:FileType") != "JPEG":
-            raise ValueError("no embedded JPEG preview")
+    if not image.is_file() and tags.get("File:FileType") == "JPEG":
         image = archive_path(root, photo["original"])
         if image.suffix.lower() not in (".jpg", ".jpeg") or not image.is_file():
             raise ValueError("missing JPEG original")
-    credit = " · ".join(filter(None, (author, photo.get("license"))))
-    return Slide(image, taken, photo["filename"], camera, lens, credit,
-                 int(tags.get("IFD0:Orientation", 1)))
+    preview = Slide(image, *details, int(tags.get("IFD0:Orientation", 1))) if image.is_file() else None
+    cache = photo.get("jpeg_cache")
+    relative = f"jpeg-cache/{digest}.jpg"
+    if isinstance(cache, dict) and cache.get("path") == relative:
+        path = root / relative
+        try:
+            info = path.lstat()
+        except OSError:
+            pass
+        else:
+            if (not path.parent.is_symlink() and stat.S_ISREG(info.st_mode)
+                    and info.st_size and info.st_size == cache.get("bytes")):
+                # The renderer already applied the original's orientation.
+                return Slide(path, *details, 1, fallback=preview)
+    if not preview:
+        raise ValueError("no cached or embedded JPEG preview")
+    return preview
 
 
 def select_slides(args):
@@ -208,6 +224,9 @@ def play(args, slides):
             try:
                 image.set_from_pixbuf(load_image(GdkPixbuf, slide, width, height))
             except GLib.Error as error:
+                if slide.fallback:
+                    slides[position] = slide.fallback
+                    continue
                 print(f"Skipping {slide.filename}: {error}", file=sys.stderr)
                 slides.pop(position)
                 if step < 0:
