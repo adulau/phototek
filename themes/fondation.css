@@ -19,28 +19,6 @@
   --lemon: #f9fabc;
 }
 
-/* Keep the same exhibition layout when the reader switches to dark mode. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --background: #161616;
-    --surface: #262626;
-    --text: #faf9f7;
-    --secondary: #deddd9;
-    --muted: #bab9b6;
-    --border: #595959;
-    --divider: #404040;
-    --panel: #333;
-    --accent: #ff9a68;
-    --on-accent: #1b100b;
-    --row-hover: #432b24;
-    --backdrop: rgb(0 0 0 / 70%);
-    --rose: #422b3b;
-    --sky: #24374c;
-    --lemon: #393b21;
-  }
-}
-
 body { padding-inline: clamp(1rem, 2.5vw, 3rem) }
 header, h1, article h2, .archive-stats strong {
   font-family: var(--heading-font);
@@ -49,7 +27,6 @@ header, h1, article h2, .archive-stats strong {
   letter-spacing: -.045em;
 }
 header { padding: 1.25rem 0; color: var(--accent); font-size: 1.7rem; border: 0 }
-#theme-picker { font-family: var(--body-font) }
 h1 { font-size: clamp(2.6rem, 5vw, 5rem); line-height: 1 }
 #count { display: inline-block; background: var(--mark); color: #161616; border-radius: 2rem; padding: .25rem .65rem }
 @media (max-width: 420px) {

@@ -111,8 +111,9 @@ class ArchiveTests(unittest.TestCase):
         command = [sys.executable, phototek.__file__, "--rebuild", self.output, "--theme"]
         subprocess.run([*command, "dark"], check=True)
         dark = index.read_text()
-        self.assertIn('<option value="dark" selected>', dark)
-        self.assertIn('<style data-theme="dark" media="all">', dark)
+        self.assertIn('<option value="classic" selected>', dark)
+        self.assertIn('<style data-dark media="all">', dark)
+        self.assertIn('selected>Dark</option>', dark)
         self.assertIn("color-scheme: dark", dark)
         result = subprocess.run([*command, "../missing"], capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
@@ -121,9 +122,25 @@ class ArchiveTests(unittest.TestCase):
 
         subprocess.run([*command, "system"], check=True)
         system = index.read_text()
-        self.assertIn('<style data-theme="dark" media="(prefers-color-scheme: dark)">', system)
-        self.assertEqual(system.count('<style data-theme="dark"'), 1)
+        self.assertIn('<style data-dark media="(prefers-color-scheme: dark)">', system)
         self.assertIn('selected>System</option>', system)
+
+    def test_theme_and_mode_defaults_apply_before_javascript(self):
+        self.run_import(theme="fondation", mode="dark")
+        index = self.output / "index.html"
+        self.assertIn('<style data-theme="fondation" data-dark media="all">', index.read_text())
+        command = [sys.executable, phototek.__file__, "--rebuild", self.output, "--theme", "fondation"]
+        for mode, media in [("light", "not all"), ("dark", "all"), ("system", "(prefers-color-scheme: dark)")]:
+            subprocess.run([*command, "--mode", mode], check=True)
+            html = index.read_text()
+            self.assertIn('<option value="fondation" selected>', html)
+            self.assertIn(f'selected>{mode.title()}</option>', html)
+            self.assertIn('<style data-theme="fondation" media="all">', html)
+            self.assertIn(f'<style data-dark media="{media}">', html)
+            self.assertIn(f'<style data-theme="fondation" data-dark media="{media}">', html)
+        result = subprocess.run([*command, "--mode", "invalid"], capture_output=True, text=True)
+        self.assertIn("invalid choice", result.stderr)
+        self.assertEqual(index.read_text(), html)
 
     def test_bad_file_does_not_prevent_later_imports(self):
         (self.card / "bad.dng").touch()

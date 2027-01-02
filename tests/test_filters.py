@@ -164,29 +164,39 @@ class BrowserTests(unittest.TestCase):
         make_sheet(self.root, large=True)
         self.open_sheet()
         picker = page.get_by_role("combobox", name="Theme")
+        mode = page.get_by_role("combobox", name="Mode")
+        themes = picker.locator("option").all_text_contents()
+        self.assertIn("Fondation", themes)
+        self.assertNotIn("Dark", themes)
+        self.assertNotIn("System", themes)
+        self.assertEqual(mode.locator("option").all_text_contents(), ["Light", "Dark", "System"])
         self.assertEqual(picker.input_value(), "classic")
+        self.assertEqual(mode.input_value(), "light")
         self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "light")
         camera = page.get_by_role("combobox", name="Camera")
         camera.select_option("C")
         page.locator("#period").select_option("2")
         page.locator("article h2", has_text="124.jpg").wait_for()
-        picker.select_option("dark")
+        mode.select_option("dark")
+        picker.select_option("fondation")
         self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "dark")
         self.assertEqual(camera.input_value(), "C")
         self.assertEqual(page.locator("#period").input_value(), "2")
         self.assertEqual(page.locator("article:visible h2").all_text_contents(), ["124.jpg"])
         page.get_by_role("button", name="Clear filters").click()
-        self.assertEqual(picker.input_value(), "dark")
+        self.assertEqual((picker.input_value(), mode.input_value()), ("fondation", "dark"))
         page.reload()
-        self.assertEqual(picker.input_value(), "dark")
+        self.assertEqual((picker.input_value(), mode.input_value()), ("fondation", "dark"))
         picker.select_option("classic")
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "dark")
+        mode.select_option("light")
         self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "light")
 
-    def test_system_theme_tracks_live_changes_and_remembers_the_mode(self):
+    def test_system_mode_tracks_live_changes_and_remembers_the_mode(self):
         page = self.page
         make_sheet(self.root)
         self.open_sheet()
-        picker = page.get_by_role("combobox", name="Theme")
+        picker = page.get_by_role("combobox", name="Mode")
 
         def appearance():
             return page.evaluate("""() => {
@@ -213,27 +223,53 @@ class BrowserTests(unittest.TestCase):
         page.emulate_media(color_scheme="light")
         self.assertEqual(appearance(), classic)
 
-    def test_fondation_cards_adapt_and_keep_filtered_photos_hidden(self):
+    def test_fondation_modes_override_system_and_keep_filtered_photos_hidden(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 740})
         page.emulate_media(color_scheme="light")
         page.set_content(make_sheet(self.root))
         page.get_by_role("combobox", name="Theme").select_option("fondation")
+        mode = page.get_by_role("combobox", name="Mode")
         page.get_by_role("combobox", name="Camera").select_option("C")
         card = page.locator("article:visible")
-        light = card.evaluate("el => getComputedStyle(el).backgroundColor")
-        self.assertEqual(card.locator("h2").inner_text(), "2.jpg")
+
+        def appearance():
+            return card.evaluate("el => [getComputedStyle(el).colorScheme, getComputedStyle(el).backgroundColor]")
+
+        light = appearance()
+        self.assertEqual(light[0], "light")
+        mode.select_option("dark")
+        dark = appearance()
+        self.assertEqual(dark[0], "dark")
+        self.assertNotEqual(light[1], dark[1])
         page.emulate_media(color_scheme="dark")
-        self.assertNotEqual(card.evaluate("el => getComputedStyle(el).backgroundColor"), light)
-        self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "dark")
+        self.assertEqual(appearance(), dark)
+        mode.select_option("light")
+        self.assertEqual(appearance(), light)
+        mode.select_option("system")
+        self.assertEqual(appearance(), dark)
+        page.emulate_media(color_scheme="light")
+        self.assertEqual(appearance(), light)
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
         self.assertEqual(card.locator("h2").inner_text(), "2.jpg")
+
+    def test_legacy_theme_choices_migrate_to_two_menus(self):
+        make_sheet(self.root)
+        self.open_sheet()
+        theme = self.page.get_by_role("combobox", name="Theme")
+        mode = self.page.get_by_role("combobox", name="Mode")
+        for saved, expected in [("dark", ("classic", "dark")), ("system", ("classic", "system")),
+                                ("classic", ("classic", "light")), ("fondation", ("fondation", "system"))]:
+            self.page.evaluate('value => localStorage.setItem("phototek.theme:/index.html", value)', saved)
+            self.page.reload()
+            self.assertEqual((theme.input_value(), mode.input_value()), expected)
 
     def test_custom_theme_is_embedded_and_switches_without_storage(self):
         make_sheet(self.root)
         with tempfile.TemporaryDirectory() as temp:
             themes = Path(temp)
             shutil.copy(phototek.THEME_DIR / "classic.css", themes)
+            shutil.copy(phototek.THEME_DIR / "classic.dark.css", themes)
             (themes / "ocean-blue.css").write_text(
                 ':root { --background: #123456 } header { font-weight: 500 } /* </style> */')
             with patch("phototek.THEME_DIR", themes):
@@ -250,6 +286,9 @@ class BrowserTests(unittest.TestCase):
         self.assertNotEqual(page.evaluate("getComputedStyle(document.body).backgroundColor"), "rgb(18, 52, 86)")
         picker.select_option("ocean-blue")
         self.assertEqual(page.locator("header").evaluate("el => getComputedStyle(el).fontWeight"), "500")
+        page.get_by_role("combobox", name="Mode").select_option("dark")
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "dark")
+        self.assertEqual(picker.input_value(), "ocean-blue")
 
     def test_archive_breakdowns_span_pages_and_preserve_filters(self):
         page = self.page
