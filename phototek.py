@@ -213,12 +213,17 @@ def import_photo(source, root, custom, author, license_text, force=False):
         updated = True
         tags = read_tags(source)
         taken, date_source = capture_time(tags, source)
+        prefix = f"{digest[:16]}_"
+        filename = source.name
+        # Older imports may have added the same checksum more than once.
+        while filename.lower().startswith(prefix):
+            filename = filename[len(prefix):]
         photo = {
             "sha256": digest,
-            "filename": source.name,
+            "filename": filename,
             "taken_at": taken.isoformat(timespec="seconds"),
             "date_source": date_source,
-            "original": f"{taken:%Y/%m/%d}/{digest[:16]}_{source.name}",
+            "original": f"{taken:%Y/%m/%d}/{prefix}{filename}",
             **embedded_credits(tags),
             "custom": custom,
             "tags": tags,

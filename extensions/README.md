@@ -91,8 +91,9 @@ unreadable images. Restart the show to pick up new imports.
 
 The [archive format](../README.md#how-the-archive-works) is the interface.
 Each JSON record has a `sha256` matching its filename stem, an ISO
-`taken_at`, the source `filename`, a relative `original` path, `author`,
-`license`, `custom` fields and ExifTool `tags`. Resolve image paths relative
+`taken_at`, the display `filename`, a relative `original` path, `author`,
+`license`, `custom` fields and ExifTool `tags`. New imports omit matching
+Phototek checksum prefixes from `filename`. Resolve image paths relative
 to the archive and check that they stay within it. When present,
 `jpeg_cache.path` points to `jpeg-cache/<sha256>.jpg`. Verify the file
 exists and matches `jpeg_cache.bytes` before using it. These pixels are

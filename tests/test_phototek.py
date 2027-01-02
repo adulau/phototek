@@ -80,6 +80,25 @@ class ArchiveTests(unittest.TestCase):
         for record in records:
             self.assertEqual(json.loads(record.read_text())["custom"]["trip"], "first")
 
+    def test_only_a_matching_checksum_prefix_is_removed(self):
+        source = self.card / "L0001.DNG"
+        source.write_bytes(b"photo")
+        digest = phototek.sha256(source)
+        name = f"{digest[:16]}_{source.name}"
+        source.rename(self.card / name)
+        edited = self.card / "edited" / name
+        edited.parent.mkdir()
+        edited.write_bytes(b"edited photo")
+        other = phototek.sha256(edited)
+
+        self.run_import()
+        for checksum, filename in [(digest, "L0001.DNG"), (other, name)]:
+            with self.subTest(filename=filename):
+                record = json.loads((self.metadata / f"{checksum}.json").read_text())
+                self.assertEqual(record["filename"], filename)
+                self.assertEqual(record["original"], f"2025/03/04/{checksum[:16]}_{filename}")
+                self.assertEqual(phototek.sha256(self.output / record["original"]), checksum)
+
     def test_resume_skips_unchanged_files_even_after_rebuild(self):
         source = self.card / "photo.dng"
         source.write_bytes(b"photo")
@@ -363,10 +382,14 @@ class LeicaTests(unittest.TestCase):
                 with self.subTest(name=name):
                     digest = hashes[name]
                     self.assertEqual(phototek.sha256(samples / name), digest)
-                    original = f"{date}/{digest[:16]}_{name}"
-                    self.assertEqual(phototek.sha256(output / original), digest)
+                    filename = "L1000228.DNG" if name == typ246 else name
+                    original = f"{date}/{digest[:16]}_{filename}"
                     record = output / "metadata" / f"{digest}.json"
                     data = json.loads(record.read_text())
+                    self.assertEqual(data["original"], original)
+                    self.assertEqual(phototek.sha256(output / original), digest)
+                    self.assertEqual(data["filename"], filename)
+                    self.assertIn(f"<h2>{filename}</h2>", sheet)
                     camera = "LEICA M MONOCHROM (Typ 246)" if name == typ246 else "LEICA M11 Monochrom"
                     self.assertEqual(data["tags"]["IFD0:Model"], camera)
                     self.assertIn("DateTimeOriginal", data["date_source"])
