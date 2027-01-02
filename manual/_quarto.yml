@@ -3,6 +3,7 @@ project:
   type: book
   output-dir: _book
   pre-render: python3 prepare.py
+  resources: [fonts/]
 
 book:
   title: "Phototek"
@@ -46,6 +47,7 @@ toc: true
 format:
   html:
     theme: [cosmo, design/paper.scss]
+    css: design/fonts.css
     grid:
       sidebar-width: 265px
       body-width: 780px
@@ -55,12 +57,14 @@ format:
     code-overflow: wrap
     smooth-scroll: false
   typst:
+    font-paths: [fonts]
     template-partials: [design/typst-show.typ]
     toc-depth: 1
     syntax-highlighting: none
   epub:
     identifier: https://adulau.github.io/phototek/
     cover-image: figures/cover.png
-    css: design/reader.css
+    css: [design/fonts.css, design/reader.css]
+    epub-fonts: ["fonts/*.ttf"]
     toc-depth: 2
     syntax-highlighting: none

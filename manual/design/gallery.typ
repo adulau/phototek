@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Exhibition wiring plate. All coordinates refer to the 164 mm drawing.
+#import "pairing.typ": legible
 #set page(width: 164mm, height: 171mm, margin: 0mm, fill: white)
 #let red = rgb("#bf2c1c")
 #let ink = rgb("#191918")
 #let grey = rgb("#e3e1dc")
 #let steel = gradient.linear(rgb("#999995"), rgb("#f4f3ef"), rgb("#b7b6b3"), angle: 90deg)
-#set text(font: "Liberation Sans", size: 10pt, fill: ink)
+#set text(font: legible.heading, size: 9pt, fill: ink)
 #set par(leading: 0.45em)
 #let at(x, y, body) = place(top + left, dx: x * 1mm, dy: y * 1mm, body)
 #let bar(x, y, w, h, fill: ink, r: 0) = at(x, y, rect(width: w * 1mm, height: h * 1mm,
@@ -18,8 +19,8 @@
 #let stage(y, n, title, copy) = {
   bar(0, y, 56, .22)
   note(0, y + 3, n)
-  at(0, y + 10, text(font: "Libertinus Serif", size: 19pt, tracking: -.3pt, title))
-  at(0, y + 21, block(width: 55mm, copy))
+  at(0, y + 10, text(size: 17pt, tracking: -.3pt, title))
+  at(0, y + 21, block(width: 55mm, text(font: legible.body, copy)))
 }
 
 #stage(1, "01", "In the studio", [
@@ -35,7 +36,7 @@
 // Studio laptop, four contact prints and a removable drive.
 #bar(76, 2, 55, 35, r: 1.5)
 #bar(77.5, 3.5, 52, 32, fill: white)
-#at(79, 5, text(font: "Libertinus Serif", size: 8pt, fill: red)[Phototek #text(fill: ink)[Contact sheet]])
+#at(79, 5, text(size: 8pt, fill: red)[Phototek #text(fill: ink)[Contact sheet]])
 #for (i, id) in ("1082", "1035", "0713", "0228").enumerate() {
   at(85 + calc.rem(i, 2) * 19, 10 + calc.floor(i / 2) * 12.5,
     image("../plates/L100" + id + ".jpg", width: 17mm))
@@ -75,7 +76,7 @@
 #disc(101, 71.5, 2.8, steel)
 #for x in (92, 111.5) { bar(x, 85, 5, 4.5, fill: steel) }
 #bar(101, 85, 5, 4.5, fill: red)
-#note(63, 55, "Raspberry Pi 5")
+#note(61, 55, "Raspberry Pi 5")
 #at(63, 70.7, text(size: 9pt)[microSD])
 #bar(78, 72, 5, .15)
 
