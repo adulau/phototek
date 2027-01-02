@@ -11,30 +11,49 @@
 <body>
 <header>
   Phototek
-  <label id="theme-picker" hidden>Theme<select id="theme">{{theme_options}}</select></label>
+  <div id="appearance" hidden>
+    <label>Theme<select id="theme">{{theme_options}}</select></label>
+    <label>Mode<select id="mode">{{mode_options}}</select></label>
+  </div>
 </header>
 <script>
-  // Apply the saved choice before rendering the cards. Some browsers block
-  // storage on file:// pages, so the picker also works without persistence.
+  // Apply saved choices before rendering the cards. Storage can be blocked on file://.
   const theme = document.getElementById("theme");
+  const mode = document.getElementById("mode");
   const themeKey = "phototek.theme:" + location.pathname;
-  function applyTheme() {
-    const choice = theme.selectedOptions[0];
-    const active = choice.dataset.theme || choice.value;
-    for (const style of document.querySelectorAll("style[data-theme]")) {
-      style.media = style.dataset.theme === active ? (choice.dataset.media || "all") : "not all";
+  const modeKey = "phototek.mode:" + location.pathname;
+  function applyAppearance() {
+    const darkMedia = mode.selectedOptions[0].dataset.media;
+    for (const style of document.querySelectorAll("style[data-theme], style[data-dark]")) {
+      const active = !style.dataset.theme || style.dataset.theme === theme.value;
+      const media = style.hasAttribute("data-dark") ? darkMedia : "all";
+      style.media = active ? media : "not all";
     }
   }
   try {
-    const saved = localStorage.getItem(themeKey);
-    if (Array.from(theme.options).some(option => option.value === saved)) theme.value = saved;
+    let savedTheme = localStorage.getItem(themeKey);
+    let savedMode = localStorage.getItem(modeKey);
+    // Older sheets stored both choices under a single theme name.
+    if (savedTheme === "dark" || savedTheme === "system") {
+      savedMode ??= savedTheme;
+      savedTheme = "classic";
+    }
+    if (Array.from(theme.options).some(option => option.value === savedTheme)) {
+      theme.value = savedTheme;
+      savedMode ??= savedTheme === "classic" ? "light" : "system";
+    }
+    if (Array.from(mode.options).some(option => option.value === savedMode)) mode.value = savedMode;
   } catch {}
-  applyTheme();
-  theme.onchange = () => {
-    applyTheme();
-    try { localStorage.setItem(themeKey, theme.value); } catch {}
+  applyAppearance();
+  theme.onchange = mode.onchange = () => {
+    applyAppearance();
+    try {
+      localStorage.setItem(themeKey, theme.value);
+      localStorage.setItem(modeKey, mode.value);
+    } catch {}
   };
-  document.getElementById("theme-picker").hidden = theme.length < 2;
+  theme.parentElement.hidden = theme.length < 2;
+  document.getElementById("appearance").hidden = false;
 </script>
 <form role="search">
   <div class="heading">

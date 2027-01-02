@@ -34,24 +34,31 @@ Open `~/Pictures/Phototek/index.html` in a browser. Click a photo to open the
 **Metadata** for the full record. The sheet uses relative links and needs no
 server. You can move the archive as a unit.
 
-### Choose a theme
+### Choose a theme and colour mode
 
-Use the **Theme** menu without changing your filters or current page. Your
-browser remembers the choice for that archive when local storage is available.
+**Theme** controls the layout. **Mode** controls the colours. Choose
+**Light** or **Dark** to keep a fixed appearance, or **System** to follow
+the operating system as it changes. Switching themes keeps your mode, filters
+and current page. Your browser remembers both choices for each archive when
+local storage is available.
 
-| Theme | Appearance |
-| --- | --- |
-| **Classic** | The original light theme and the default for new sheets. |
-| **[Dark](samples/dark.png)** | A fixed dark background with light text. |
-| **System** | Switches between Classic and Dark as your operating system changes, even while the sheet is open. |
-| **Fondation** | Exhibition cards with their own [light](samples/fondation-light.png) and [dark](samples/fondation-dark.png) palettes that follow your system. |
+| Theme | Light | Dark |
+| --- | --- | --- |
+| Classic | [Original contact sheet](samples/contact-sheet.png) | [Dark contact sheet](samples/dark.png) |
+| Fondation | [Pastel exhibition cards](samples/fondation-light.png) | [Dark exhibition cards](samples/fondation-dark.png) |
 
-Use `--theme` on import or rebuild to set the default for readers who have
-no saved preference. To follow the operating system on an existing archive, run
+Use `--theme` and `--mode` on import or rebuild to set defaults for readers
+without saved preferences. To open an existing archive in Fondation with a
+dark background even on a light desktop, run
 
 ```sh
-python3 phototek.py --rebuild ~/Pictures/Phototek --theme system
+python3 phototek.py --rebuild ~/Pictures/Phototek --theme fondation --mode dark
 ```
+
+Use `--mode light` to force the light palette or `--mode system` to follow the
+operating system. With no flags, Phototek uses Classic in Light mode. Other
+themes default to System when you omit `--mode`. Older commands using
+`--theme dark` or `--theme system` still select Classic with that mode.
 
 ### Make your own theme
 
@@ -79,29 +86,30 @@ sheet to add **Ocean Blue** to the menu.
   --accent: #165877;
   --mark: #20789a;
 }
+```
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --background: #10232c;
-    --surface: #183541;
-    --panel: #234754;
-    --text: #f0f7fa;
-    --secondary: #c6dce5;
-    --muted: #accad7;
-    --accent: #90e2ff;
-    --on-accent: #10232c;
-    --emphasis: #90e2ff;
-    --row-hover: #264d60;
-  }
+Each theme inherits the [Classic layout](themes/classic.css) and the shared
+[dark palette](themes/classic.dark.css). To customise the dark colours,
+add a companion file named `themes/ocean-blue.dark.css`.
+
+```css
+:root {
+  --background: #10232c;
+  --surface: #183541;
+  --panel: #234754;
+  --accent: #90e2ff;
+  --mark: #73cbea;
 }
 ```
 
+Phototek applies these overrides in Dark mode and when System detects a dark
+desktop. If your theme already uses `@media (prefers-color-scheme: dark)`,
+move the rules inside it into the companion file and remove the media query
+so readers can force either palette. See [Fondation's dark colours](themes/fondation.dark.css).
+
 Start the filename with a lowercase letter and use lowercase letters, digits,
-hyphens or underscores before `.css`. The name `system` is reserved for the
-automatic switch between Classic and Dark. Each theme inherits the Classic layout
-and can override variables or add CSS rules. See [dark.css](themes/dark.css)
-for a full palette. Phototek embeds the styles in `index.html`, so the archive
+hyphens or underscores before `.css`. The names `dark` and `system` are reserved.
+Phototek embeds the styles in `index.html`, so the archive
 works offline without a copy of the `themes/` directory.
 
 ### Browse photos full screen

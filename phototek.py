@@ -25,6 +25,8 @@ from urllib.parse import quote
 PAGE_SIZE = 120
 FILE_TYPES = {".dng": "DNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 THEME_DIR = Path(__file__).with_name("themes")
+DARK_MEDIA = {"light": "not all", "dark": "all", "system": "(prefers-color-scheme: dark)"}
+LEGACY_THEMES = ("dark", "system")
 
 
 def sha256(path):
@@ -349,48 +351,57 @@ def breakdown_rows(kind, groups):
 
 def theme_names():
     extra = sorted(path.stem for path in THEME_DIR.glob("*.css")
-                   if path.is_file() and path.stem not in ("classic", "system")
+                   if path.is_file() and path.stem != "classic" and path.stem not in LEGACY_THEMES
                    and re.fullmatch(r"[a-z][a-z0-9_-]*", path.stem))
-    if "dark" in extra:
-        extra.insert(extra.index("dark") + 1, "system")
     return ["classic", *extra]
 
 
-def theme_markup(default):
-    """Keep the Classic layout active and embed each optional stylesheet offline."""
+def theme_markup(default, mode=None):
+    """Embed the theme and mode choices, including defaults for non-scripted pages."""
     names = theme_names()
+    if default in LEGACY_THEMES:
+        default, mode = "classic", mode or default
     if default not in names:
         raise ValueError(f"unknown theme {default!r}, choose from {', '.join(names)}")
-    styles, options = [], []
-    dark_query = "(prefers-color-scheme: dark)"
-    for name in names:
-        selected = " selected" if name == default else ""
-        if name == "system":
-            # Let the browser toggle the existing Dark stylesheet over Classic.
-            options.append(f'<option value="system" data-theme="dark" '
-                           f'data-media="{dark_query}"{selected}>System</option>')
-            continue
-        css = (THEME_DIR / f"{name}.css").read_text(encoding="utf-8")
-        # A literal closing style tag in a CSS string must stay inside the stylesheet.
-        css = css.replace("</", r"<\/")
-        media = "all" if name == default else "not all"
-        if default == "system" and name == "dark":
-            media = dark_query
-        attrs = "" if name == "classic" else f' data-theme="{name}" media="{media}"'
-        styles.append(f"<style{attrs}>\n{css}</style>")
+    if mode is None:
+        mode = "light" if default == "classic" else "system"
+    if mode not in DARK_MEDIA:
+        raise ValueError(f"unknown mode {mode!r}, choose from {', '.join(DARK_MEDIA)}")
+
+    # Apply layouts first, then the shared dark palette and any theme overrides.
+    styles = []
+    for suffix in ("", ".dark"):
+        for name in names:
+            path = THEME_DIR / f"{name}{suffix}.css"
+            if suffix and name != "classic" and not path.is_file():
+                continue
+            attrs = "" if name == "classic" else f' data-theme="{name}"'
+            media = DARK_MEDIA[mode] if suffix else "all"
+            if suffix:
+                attrs += " data-dark"
+            if name not in ("classic", default):
+                media = "not all"
+            # Keep literal closing style tags inside CSS strings.
+            css = path.read_text(encoding="utf-8").replace("</", r"<\/")
+            styles.append(f'<style{attrs} media="{media}">\n{css}</style>')
+
+    def option(name, selected, attrs=""):
         label = name.replace("-", " ").replace("_", " ").title()
-        options.append(f'<option value="{name}"{selected}>{label}</option>')
-    return "\n".join(styles), "".join(options)
+        return f'<option value="{name}"{attrs}{" selected" if name == selected else ""}>{label}</option>'
+
+    themes = "".join(option(name, default) for name in names)
+    modes = "".join(option(name, mode, f' data-media="{media}"') for name, media in DARK_MEDIA.items())
+    return "\n".join(styles), themes, modes
 
 
-def render_sheet(root, db, theme="classic"):
+def render_sheet(root, db, theme="classic", mode=None):
     template = Path(__file__).with_name("contact_sheet.html").read_text(encoding="utf-8")
     template = template.replace("{{generated_date}}", date.today().isoformat())
     before, after = template.split("<!-- cards -->")
     count = db.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
-    styles, options = theme_markup(theme)
+    styles, options, modes = theme_markup(theme, mode)
     before = before.replace("{{count}}", str(count)).replace("{{theme_options}}", options)
-    before = before.replace("{{styles}}", styles)
+    before = before.replace("{{mode_options}}", modes).replace("{{styles}}", styles)
     split = count > PAGE_SIZE
     folder = root / "metadata" / "sheets"
     pages = []
@@ -430,7 +441,7 @@ def render_sheet(root, db, theme="classic"):
         stream.write(after.replace("{{archive}}", data).encode())
 
 
-def archive(source, root, custom, author="", license_text="", theme="classic"):
+def archive(source, root, custom, author="", license_text="", theme="classic", mode=None):
     root = root.resolve()
     if source is not None:
         source = source.resolve()
@@ -470,7 +481,7 @@ def archive(source, root, custom, author="", license_text="", theme="classic"):
                     continue
                 cache_photo(db, photo)
                 print(f"{path} -> {photo['original']}")
-        render_sheet(root, db, theme)
+        render_sheet(root, db, theme, mode)
     return int(bool(failures))
 
 
@@ -483,12 +494,16 @@ def field(text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("input", type=Path, nargs="?", help="camera card or input directory")
-    mode.add_argument("--rebuild", action="store_true", help="refresh cache and sheet from JSON")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("input", type=Path, nargs="?", help="camera card or input directory")
+    source.add_argument("--rebuild", action="store_true", help="refresh cache and sheet from JSON")
     parser.add_argument("output", type=Path, help="dedicated photo archive directory")
-    parser.add_argument("--theme", choices=theme_names(), default="classic",
+    themes = theme_names()
+    parser.add_argument("--theme", choices=[*themes, *LEGACY_THEMES], default="classic",
+                        metavar="{" + ",".join(themes) + "}",
                         help="default contact sheet theme (default: classic)")
+    parser.add_argument("--mode", choices=DARK_MEDIA,
+                        help="colour mode (default: light for classic, system for other themes)")
     parser.add_argument("--author", default="", help="photographer if missing from metadata")
     parser.add_argument("--license", default="", help="license if missing from metadata")
     parser.add_argument("--meta", type=field, action="append", default=[], metavar="KEY=VALUE",
@@ -497,7 +512,8 @@ def main():
     if args.rebuild and (args.meta or args.author or args.license):
         parser.error("metadata options require an input directory")
     try:
-        return archive(args.input, args.output, dict(args.meta), args.author, args.license, theme=args.theme)
+        return archive(args.input, args.output, dict(args.meta), args.author, args.license,
+                       theme=args.theme, mode=args.mode)
     except (OSError, ValueError, KeyError, sqlite3.Error) as error:
         parser.exit(1, f"phototek: {error}\n")
 

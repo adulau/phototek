@@ -27,9 +27,15 @@ header, .heading, footer { display: flex; align-items: center; gap: 1.2rem; flex
 header { gap: .55rem; padding: 1.6rem 0; border-bottom: 1px solid var(--border);
          font-size: 1.35rem; font-weight: 750; letter-spacing: -.05em }
 header::before { content: ""; width: 1em; height: 1em; background: var(--mark); border-radius: 50% }
-#theme-picker:not([hidden]) { display: flex; align-items: center; gap: .55rem;
-                              margin-left: auto; letter-spacing: normal }
-#theme { width: auto; max-width: 32vw; margin: 0; height: 2rem; padding: 0 .45rem; font-size: .85rem }
+#appearance:not([hidden]) { display: flex; gap: 1rem; margin-left: auto; letter-spacing: normal;
+                            font-family: var(--body-font); font-stretch: normal }
+#appearance label:not([hidden]) { display: flex; align-items: center; gap: .5rem }
+#appearance select { width: auto; max-width: 30vw; margin: 0; height: 2.2rem; padding: 0 .45rem; font-size: .85rem }
+@media (max-width: 580px) {
+  #appearance { width: 100% }
+  #appearance label:not([hidden]) { display: block; flex: 1 }
+  #appearance select { width: 100%; max-width: none; margin-top: .25rem; height: 2.6rem }
+}
 form { margin: 1.8rem 0 }
 .heading { justify-content: space-between }
 h1 { font: 400 clamp(2rem,4vw,3.3rem)/1.1 var(--heading-font); margin: 0; letter-spacing: -.04em }
