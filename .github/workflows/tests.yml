@@ -54,6 +54,11 @@ jobs:
           PHOTOTEK_SAMPLES: ${{ runner.temp }}/phototek-samples
         run: python -m unittest -v
 
+      - name: Check the first slideshow frame in fullscreen and windowed modes
+        run: |
+          timeout 20s xvfb-run -a -s '-screen 0 1600x1000x24' \
+            /usr/bin/python3 -m unittest -v tests.gtk_slideshow
+
       - name: Play the rendered Leica JPEGs on a virtual Linux display
         run: |
           python phototek.py "$RUNNER_TEMP/phototek-samples" "$RUNNER_TEMP/slideshow"

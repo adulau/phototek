@@ -287,7 +287,10 @@ def play(args, slides):
     window = Gtk.Window(title="Phototek Slideshow")
     window.connect("destroy", lambda *_: Gtk.main_quit())
     rect = monitors[index].get_geometry()
-    window.set_default_size(min(960, rect.width), min(640, rect.height))
+    windowed_size = min(960, rect.width), min(640, rect.height)
+    # GTK can allocate the window before the compositor confirms fullscreen.
+    initial_size = windowed_size if args.windowed else (rect.width, rect.height)
+    window.set_default_size(*initial_size)
     window.move(rect.x, rect.y)
     overlay = Gtk.Overlay()
     window.add(overlay)
@@ -367,6 +370,7 @@ def play(args, slides):
         return GLib.SOURCE_REMOVE
 
     def key_pressed(_, event):
+        nonlocal windowed_size
         key = Gdk.keyval_name(event.keyval)
         if key in ("Escape", "q"):
             window.destroy()
@@ -380,7 +384,9 @@ def play(args, slides):
         elif key == "f":
             if window.get_window().get_state() & Gdk.WindowState.FULLSCREEN:
                 window.unfullscreen()
+                window.resize(*windowed_size)
             else:
+                windowed_size = window.get_size()
                 window.fullscreen()
 
     def window_state(_, event):
@@ -399,11 +405,11 @@ def play(args, slides):
     window.connect("key-press-event", key_pressed)
     window.connect("window-state-event", window_state)
     overlay.connect("size-allocate", resize)
+    if not args.windowed:
+        window.fullscreen_on_monitor(display.get_default_screen(), index)
     window.show_all()
     paused.hide()
     caption.set_visible(args.captions)
-    if not args.windowed:
-        window.fullscreen_on_monitor(display.get_default_screen(), index)
     Gtk.main()
     if timer is not None:
         GLib.source_remove(timer)
