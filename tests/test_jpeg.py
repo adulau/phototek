@@ -153,6 +153,19 @@ class JpegTests(unittest.TestCase):
         self.assertIn("Unknown camera", sheet)
         self.assertEqual(self.run_import(), sheet)
 
+    def test_repeated_checksum_prefixes_collapse_on_import(self):
+        source = self.card / "IMG_0001.JpEg"
+        source.write_bytes(JPEG)
+        prefix = phototek.sha256(source)[:16] + "_"
+        source.rename(self.card / f"{prefix.upper()}{prefix}{source.name}")
+
+        sheet = self.run_import()
+        archived, = self.output.rglob("*.JpEg")
+        self.assertEqual(archived.name, prefix + source.name)
+        self.assertEqual(archived.read_bytes(), JPEG)
+        self.assertIn(f"<h2>{source.name}</h2>", sheet)
+        self.assertIn(f'src="{archived.relative_to(self.output)}"', sheet)
+
     def test_invalid_jpg_does_not_block_valid_jpeg(self):
         (self.card / "broken.jpg").write_bytes(b"not an image")
         (self.card / "good.jpeg").write_bytes(JPEG)

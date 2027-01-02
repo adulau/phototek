@@ -309,10 +309,14 @@ for additional lens details, including manufacturer and lens specifications.
   symlinks. It uses the camera's `DateTimeOriginal`, falling back to `CreateDate`
   and finally the file's modification time in local time.
 - Originals go under `YYYY/MM/DD/`. The first 16 hexadecimal characters of
-  the file's SHA-256 digest precede the original name, so two cameras can
-  both use `L1000713.DNG`. Phototek verifies each copy against the full hash
-  and refuses to overwrite different bytes. Importing identical bytes again
-  keeps the first name and custom fields.
+  the file's SHA-256 digest followed by `_` form the prefix, so two cameras
+  can both use `L1000713.DNG`. Phototek verifies each copy against the full
+  hash and refuses to overwrite different bytes.
+- If a filename already starts with the matching prefix, Phototek keeps
+  one copy of the prefix on disk and omits it from captions. It ignores
+  case when comparing prefixes and preserves any that don't match the
+  file's contents. Repeat imports keep existing archive paths and custom
+  fields, even with `--force`.
 - `metadata/<sha256>.json` holds the archive path, capture time, date source,
   checksum, custom fields and tags reported by ExifTool, including EXIF and
   maker notes. Binary payloads stay in the original. Keep this data private
