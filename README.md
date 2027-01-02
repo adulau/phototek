@@ -268,6 +268,11 @@ python3 phototek.py --rebuild ~/Pictures/Phototek
 
 ## Tests
 
+The [Tests workflow](https://github.com/adulau/phototek/actions/workflows/tests.yml)
+runs on pull requests and pushes to `main`. You can also start it manually
+from GitHub Actions. It runs the full suite on Python 3.11, including the
+Chromium browser tests and the three Leica DNGs.
+
 Run `python3 -m unittest -v` for offline tests, including JPEG imports with
 ExifTool. The optional browser test runs when Python Playwright is installed
 and `chromium` is on your PATH. See [the sample instructions](samples/README.md)
