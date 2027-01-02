@@ -14,7 +14,9 @@ python3 extensions pdf "$A" "$OUT/away-v1.pdf" \
   --format A4 --landscape --per-page 2
 ```
 
-The default `grid` prints searchable filenames and frame numbers. Dates appear where space permits. A common credit goes in the footer. Mixed credits go with their frames. Use a short title. With `--style rotated` adjacent prints tilt in opposite directions and acquire a fine border. `--template` is another spelling of `--style`.
+The default `grid` prints searchable filenames, frame numbers and, where space permits, dates. A shared credit goes in the footer. Mixed credits stay with their frames. Use `--style rotated` for tilted prints with fine borders.
+
+To compare framing and lens choices, add `--template steidl`. Each photograph keeps its edges, with the date in red beside it and the camera and lens below. The PDF embeds this book's Lexend and Literata fonts offline. `--template` and `--style` are interchangeable.
 
 Keep the output outside the archive. A successful export replaces an existing PDF at that path. An empty selection leaves the previous proof intact, so check the completion message and page count before sending anything. Keep distinct version names for approved proofs.
 

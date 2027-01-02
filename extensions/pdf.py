@@ -140,8 +140,8 @@ def parse_args(argv=None):
     parser.add_argument("--format", type=str.upper, choices=PAPER, default="A4", help="paper size (default A4)")
     parser.add_argument("--landscape", action="store_true", help="turn the page sideways")
     parser.add_argument("--per-page", type=int, help="photos per page (defaults for A1–A5 are 96, 48, 24, 12, 6)")
-    parser.add_argument("--style", "--template", choices=("grid", "rotated", "raw"), default="grid",
-                        help="labelled grid, tilted prints or a text-free black sheet")
+    parser.add_argument("--style", "--template", choices=("grid", "rotated", "raw", "steidl"), default="grid",
+                        help="labelled grid, tilted prints, text-free black sheet or a Steidl book layout")
     parser.add_argument("--no-crop", action="store_true", help="fit whole photographs in the raw template")
     negatives = parser.add_mutually_exclusive_group()
     negatives.add_argument("--negative", action="store_true", help="invert photo colours, keeping the labels readable")
@@ -419,6 +419,11 @@ class Layout:
                 self.size[1] - self.top - row * (self.height + self.gap) - self.height / 2)
 
 
+def steidl_scale(width, height):
+    """Scale the margins, title and footer from A4, with a readable minimum for A5."""
+    return max(0.85, min(width, height) / (210 * MM))
+
+
 def layout(args, count):
     width, height, default = PAPER[args.format]
     if args.landscape:
@@ -426,7 +431,9 @@ def layout(args, count):
     width, height = width * MM, height * MM
     per_page = args.per_page or min(count, default)
     raw = args.style == "raw"
-    available_w, available_h = (width, height) if raw else (width - 2 * MARGIN, height - TOP - BOTTOM)
+    scale = steidl_scale(width, height) if args.style == "steidl" else 1
+    available_w = width if raw else width - 2 * MARGIN * scale
+    available_h = height if raw else height - (TOP + BOTTOM) * scale
     # Maximise the shorter side of a cell so either photo orientation fits.
     columns = max(range(1, per_page + 1),
                   key=lambda n: min(available_w / n, available_h / math.ceil(per_page / n)))
@@ -437,7 +444,7 @@ def layout(args, count):
         left = top = bottom = 1.75 * gap
     else:
         gap = 4 * MM
-        left, top, bottom = MARGIN + gap / 2, TOP + gap / 2, BOTTOM + gap / 2
+        left, top, bottom = (margin * scale + gap / 2 for margin in (MARGIN, TOP, BOTTOM))
     return Layout((width, height), per_page, columns, left, top, gap,
                   (width - 2 * left - gap * (columns - 1)) / columns,
                   (height - top - bottom - gap * (rows - 1)) / rows)
@@ -446,6 +453,24 @@ def layout(args, count):
 INK = "#20201e"
 MUTED = "#656560"
 ACCENT = "#bc3927"
+VERMILION = "#bc2b1d"
+
+
+def register_steidl_fonts():
+    """Embed subsets of the manual's fonts, also usable beside a standalone pdf.py."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont, TTFError
+
+    directory = Path(__file__).resolve().parent
+    fonts = directory.parent / "manual" / "fonts"
+    if not fonts.is_dir():
+        fonts = directory / "fonts"
+    for family in ("Lexend", "Literata"):
+        path = fonts / f"{family}-Regular.ttf"
+        try:
+            pdfmetrics.registerFont(TTFont(family, io.BytesIO(path.read_bytes())))
+        except (OSError, TTFError) as error:
+            raise ValueError(f"Cannot load {path} for Steidl. Copy manual/fonts/ beside pdf.py.") from error
 
 
 def label(pdf, x, y, text, width, size=9, colour=INK, font="Helvetica"):
@@ -471,6 +496,26 @@ def mirror_page(pdf, width):
     pdf.scale(-1, 1)
 
 
+def draw_steidl_page(pdf, size, title, mode, credit):
+    scale = steidl_scale(*size)
+    pdf.saveState()
+    pdf.scale(scale, scale)
+    width, height = (side / scale for side in size)
+    right = width - MARGIN
+    label(pdf, MARGIN, height - 31, "Phototek", 120, 13, VERMILION, "Lexend")
+    label(pdf, MARGIN, height - 58, title, right - MARGIN - 105, 25, INK, "Lexend")
+    pdf.setFont("Lexend", 8)
+    pdf.drawRightString(right, height - 58, mode)
+    pdf.setStrokeColor("#aeaca8")
+    pdf.setLineWidth(0.45)
+    pdf.line(MARGIN, 15 * MM, right, 15 * MM)
+    label(pdf, MARGIN, 9 * MM, credit, right - MARGIN - 62, 9, INK, "Literata")
+    pdf.setFont("Lexend", 10)
+    pdf.setFillColor(VERMILION)
+    pdf.drawRightString(right, 9 * MM, f"Page  {pdf.getPageNumber():02d}")
+    pdf.restoreState()
+
+
 def draw_page(pdf, args, size, credit):
     width, height = size
     if args.mirror:
@@ -480,6 +525,12 @@ def draw_page(pdf, args, size, credit):
         # Cover the last pixel when a renderer rounds the page size up.
         pdf.rect(-1, -1, width + 2, height + 2, fill=1, stroke=0)
         return
+    mode = "NEGATIVE" if args.negative else "POSITIVE"
+    if args.cyanotype:
+        mode = "CYANOTYPE"
+    if args.style == "steidl":
+        draw_steidl_page(pdf, size, args.title, f"{args.format}   /   {mode}", credit)
+        return
     right = width - MARGIN
     y = height - 16 * MM
     pdf.setFillColor(ACCENT)
@@ -487,9 +538,6 @@ def draw_page(pdf, args, size, credit):
     label(pdf, MARGIN + 16, y, "Phototek", 100, 19, font="Helvetica-Bold")
     label(pdf, MARGIN + 112, y, args.title, right - MARGIN - 205, 15, MUTED)
     pdf.setFont("Helvetica-Bold", 9)
-    mode = "NEGATIVE" if args.negative else "POSITIVE"
-    if args.cyanotype:
-        mode = "CYANOTYPE"
     pdf.drawRightString(right, y + 1, args.format + "   /   " + mode)
     pdf.setStrokeColor(INK)
     pdf.setLineWidth(0.7)
@@ -553,6 +601,51 @@ def draw_print(pdf, photo, image, number, width, height, show_credit, rotated):
         label(pdf, left, y - 1.35 * text_size, photo.credit, label_width, text_size - 0.5, MUTED)
 
 
+def draw_steidl_print(pdf, photo, image, number, width, height, show_credit):
+    """Keep the complete frame, with its date in the outer margin."""
+    size = min(13, max(7, min(width, height) / 19))
+    detail = max(6, size * 0.75)
+    gutter = 1.6 * detail
+    iw, ih = image.getSize()
+    equipment = list(filter(None, (photo.camera, photo.lens)))
+    lines = [" · ".join(equipment)] if equipment else []
+    if show_credit and photo.credit:
+        lines.append(photo.credit)
+    leading = 1.45 * detail
+    caption = 2 * size + len(lines) * leading
+    # Allow wider captions under narrow portraits, within this cell.
+    band = min(width - gutter, max(19 * detail, (height - caption) * iw / ih))
+    if len(equipment) == 2 and height >= 14 * detail and pdf.stringWidth(lines[0], "Literata", detail) > band:
+        lines[:1] = equipment
+        caption += leading
+    w = min(width - gutter, (height - caption) * iw / ih)
+    h = w * ih / iw
+    x, y = (gutter - w) / 2, (caption - h) / 2
+    pdf.drawImage(image, x, y, w, h)
+
+    stamp = photo.taken.date().isoformat()
+    # A panoramic image can be shallower than the date. Centre the date beside it.
+    stamp_size = min(detail, (height - caption) / pdf.stringWidth(stamp, "Lexend", 1))
+    length = pdf.stringWidth(stamp, "Lexend", stamp_size)
+    pdf.saveState()
+    pdf.translate(x - 0.6 * detail, (caption + max(h, length)) / 2)
+    pdf.rotate(90)
+    pdf.setFont("Lexend", stamp_size)
+    pdf.setFillColor(VERMILION)
+    pdf.drawRightString(0, 0, stamp)
+    pdf.restoreState()
+
+    left = (gutter - band) / 2
+    baseline = y - 1.6 * size
+    index = f"{number:02d}"
+    prefix = pdf.stringWidth(index, "Lexend", detail) + 0.7 * size
+    label(pdf, left, baseline, index, prefix, detail, VERMILION, "Lexend")
+    label(pdf, left + prefix, baseline, photo.filename, band - prefix, size, INK, "Lexend")
+    for line in lines:
+        baseline -= leading
+        label(pdf, left, baseline, line, band, detail, MUTED, "Literata")
+
+
 def draw_test_frame(pdf, image, strength, width, height):
     """Keep the entire photograph and its comparison strip at a consistent scale."""
     caption = 7 * MM
@@ -607,7 +700,10 @@ def render(args, photos, destination):
     from reportlab.pdfgen.canvas import Canvas
 
     sheet = layout(args, len(args.test_strengths) if args.cyanotype_test else len(photos))
-    pdf = Canvas(str(destination), pagesize=sheet.size, pageCompression=1)
+    if args.style == "steidl":
+        register_steidl_fonts()
+    pdf = Canvas(str(destination), pagesize=sheet.size, pageCompression=1,
+                 initialFontName="Lexend" if args.style == "steidl" else None)
     pdf.setTitle(args.title)
     pdf.setCreator("Phototek")
     common = args.cyanotype_test or len({photo.credit for photo in photos}) == 1
@@ -631,6 +727,8 @@ def render(args, photos, destination):
         elif args.style == "raw":
             pdf.drawImage(image, -sheet.width / 2, -sheet.height / 2, sheet.width, sheet.height,
                           preserveAspectRatio=args.no_crop)
+        elif args.style == "steidl":
+            draw_steidl_print(pdf, photo, image, count + 1, sheet.width, sheet.height, not common)
         else:
             draw_print(pdf, photo, image, count + 1, sheet.width, sheet.height, not common, args.style == "rotated")
         pdf.restoreState()

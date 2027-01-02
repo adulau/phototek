@@ -441,9 +441,13 @@ from the desktop. See the [illustrated installation guide](https://adulau.github
 for dependencies and automatic startup.
 
 The [PDF extension](extensions/README.md#pdf-contact-sheets) prints a filtered
-selection on A1 to A5 paper. Choose a labelled grid, tilted prints or a
-text-free black sheet. This example makes an A4 sheet with three columns
-and four rows. Add `--no-crop` to preserve the entire frame.
+selection on A1 to A5 paper. Choose a labelled grid, tilted prints, a
+text-free black sheet or a [Steidl-inspired proof](samples/pdf-steidl.png).
+Use `--template steidl` for uncropped photos and the manual's Lexend and
+Literata fonts, embedded offline.
+
+This example makes a black A4 sheet with three columns and four rows.
+Add `--no-crop` to preserve the entire frame.
 
 ```sh
 python3 -m pip install Pillow reportlab

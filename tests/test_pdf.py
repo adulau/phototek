@@ -124,7 +124,8 @@ class PdfSelectionTests(ArchiveFixture):
                          [s.filename for s in slideshow.select_slides(self.args(*options))])
         script = shutil.copy(pdf.__file__, self.root.parent)
         # No PyPI packages, importer, slideshow, SQLite or HTML are present.
-        result = subprocess.check_output([sys.executable, "-S", script, self.root, *options, "--list"], text=True)
+        result = subprocess.check_output([sys.executable, "-S", script, self.root, *options,
+                                          "--template", "steidl", "--list"], text=True)
         self.assertEqual([line.split("\t")[1] for line in result.splitlines()], ["street.DNG", "later.DNG"])
         self.assertFalse(self.output.exists())
 
@@ -171,6 +172,7 @@ class PdfSelectionTests(ArchiveFixture):
                         ["--mirror"], ["--negative", "--mirror"],
                         ["--negative", "--cyanotype-test"], ["--cyanotype-test", "--cyanotype-strength", "1.5"],
                         ["--cyanotype-test", "--style", "raw"], ["--cyanotype-test", "--style", "rotated"],
+                        ["--cyanotype-test", "--template", "steidl"],
                         ["--test-strengths", "1,2"],
                         ["--cyanotype", "--cyanotype-strength", "0.9"],
                         ["--cyanotype", "--cyanotype-strength", "3.1"],
@@ -261,6 +263,59 @@ class PdfPrintTests(ArchiveFixture):
             self.assertIn("Liège proofs", page)
             self.assertIn("Zoë", page)
             self.assertNotIn(".JPG", page)
+
+    @unittest.skipUnless(shutil.which("pdffonts"), "requires pdffonts")
+    def test_steidl_embeds_both_fonts_and_labels_across_pages(self):
+        for i in range(1, 4):
+            self.add(i, f"frame{i}.DNG", preview=self.jpeg((180, 120), "gray"))
+        self.add(4, "frame1.JPG")
+        self.assertEqual(self.write("--template", "steidl", "--per-page", "2", "--landscape",
+                                    "--title", "Liège proofs"), (3, 2))
+        fonts = subprocess.check_output(["pdffonts", self.output], text=True)
+        for family in ("Lexend", "Literata"):
+            # Embedded subset with Unicode mapping for searchable captions.
+            self.assertRegex(fonts, rf"{family}-Regular\s+TrueType\s+\S+\s+yes\s+yes\s+yes")
+        pages = self.text().split("\f")[:-1]
+        self.assertEqual(len(pages), 2)
+        for i, page in enumerate(pages, 1):
+            self.assertRegex(page, rf"Page\s+{i:02d}")
+            self.assertEqual(page.count("Zoë · CC BY-SA 4.0"), 1)
+            for value in ("Liège proofs", "2025-01-02", "Leica M11", "Summicron 50"):
+                self.assertIn(value, page)
+            self.assertNotIn(".JPG", page)
+        self.assertRegex(pages[1], r"03\s+frame3.DNG")
+
+    def test_steidl_keeps_camera_and_lens_on_a_small_sheet(self):
+        camera = "LEICA M MONOCHROM (Typ 246)"
+        lens = "Summicron-M 1:2/35 ASPH."
+        self.add(1, "L1000228.DNG", preview=self.jpeg((180, 120), "gray"),
+                 tags={"IFD0:Model": camera, "ExifIFD:LensModel": lens})
+        self.write("--template", "steidl", "--format", "A5", "--per-page", "4")
+        text = self.text()
+        self.assertIn(camera, text)
+        self.assertIn(lens, text)
+
+    def test_standalone_steidl_needs_only_local_fonts(self):
+        self.add(1, "street.DNG")
+        self.add(2, "river.DNG", author="Renée")
+        script = shutil.copy(pdf.__file__, self.root.parent)
+        command = [sys.executable, script, self.root, self.output, "--format", "A5", "--negative"]
+        subprocess.run(command, capture_output=True, check=True)
+        original = self.output.read_bytes()
+        command.extend(["--style", "steidl"])
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("manual/fonts/", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.output.read_bytes(), original)
+        fonts = self.root.parent / "fonts"
+        fonts.mkdir()
+        for family in ("Lexend", "Literata"):
+            shutil.copy(Path(pdf.__file__).parents[1] / "manual" / "fonts" / f"{family}-Regular.ttf", fonts)
+        subprocess.run(command, capture_output=True, check=True)
+        text = self.text()
+        for value in ("NEGATIVE", "Zoë", "Renée"):
+            self.assertIn(value, text)
 
     def test_largest_jpeg_cache_orientation_and_fallback(self):
         digest = f"{1:064x}"
@@ -441,7 +496,7 @@ class PdfPrintTests(ArchiveFixture):
             return [[image.getpixel((round(image.width * x), round(image.height * y)))
                      for x in (0.2, 0.3, 0.7, 0.8)] for y in (0.4, 0.6)]
 
-        for style in ("raw", "grid", "rotated"):
+        for style in ("raw", "grid", "rotated", "steidl"):
             options = ["--cyanotype", "--style", style, "--landscape", "--per-page", "2"]
             if style != "raw":
                 options.extend(["--cyanotype-strength", "1.4"])
@@ -454,7 +509,7 @@ class PdfPrintTests(ArchiveFixture):
                 for page, rows in enumerate(normal, 1):
                     image = self.pixels(page)
                     self.assertEqual(samples(image), [row[::-1] for row in rows])
-                    if style != "raw":
+                    if style in ("grid", "rotated"):
                         # The red mark in the page heading moves to the right too.
                         red, green, _ = image.getpixel((image.width - 34, 39))
                         self.assertGreater(red, 2 * green)

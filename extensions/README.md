@@ -175,6 +175,7 @@ landscape page with `--style raw --landscape --per-page 4`. Photographs
 | `grid` (default) | Straight prints with frame numbers and searchable filenames. Dates appear where space allows. |
 | `rotated` | Prints with a fine border and a slight tilt in alternating directions. |
 | `raw` | Photographs only, with black borders and gutters. Centre crops fill each frame. Add `--no-crop` to see the entire image. |
+| `steidl` | Uncropped photographs on white with red dates in the margins, numbered filenames and camera and lens details. |
 
 Use `--title "Street photography"` to change the heading on labelled sheets.
 A shared credit appears in the footer. If credits differ, they appear under
@@ -198,6 +199,27 @@ If the whole selection is smaller than the default, the grid shrinks to fit
 the selection. Set `--per-page N` to fix the layout across exports, including
 a partially filled last page. For edge-to-edge black paper, choose borderless
 printing on a printer that supports it.
+
+### A Steidl-inspired proof
+
+```sh
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/study.pdf \
+    --template steidl --title "Study" --format A4 --landscape --per-page 4
+```
+
+![Four photographs with vertical dates and captions on a white page](../samples/pdf-steidl.png)
+
+*Photographs © Alexandre Dulaunoy, [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).*
+
+Use `--template steidl` or `--style steidl`. Lexend sets the title, dates and
+filenames. Literata sets the equipment details and credits. Use fewer frames
+per page if long captions are shortened.
+
+The extension embeds the characters it uses from the [manual's local fonts](../manual/fonts).
+Making and reading the PDF works offline without installing fonts. If you
+copy `pdf.py` on its own, put `Lexend-Regular.ttf`, `Literata-Regular.ttf` and
+`OFL.txt` from `manual/fonts/` in a `fonts/` directory beside the script.
+Other layouts and `--list` work without these files.
 
 ### Cyanotype negatives
 
