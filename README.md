@@ -406,9 +406,11 @@ python3 extensions pdf ~/Pictures/Phototek ~/Pictures/proofs.pdf \
 ```
 
 For [cyanotype negatives](extensions/README.md#cyanotype-negatives), add
-`--cyanotype` to estimate the strength for each photo. To apply a value from
-the [printable step test](samples/cyanotype-steps.pdf) across the whole sheet,
-use `--cyanotype --cyanotype-strength 1.4` with your chosen value.
+`--cyanotype` to estimate the strength for each photo. Use `--cyanotype --mirror`
+for ink-side-down contact printing and leave printer mirroring off.
+To use one strength for the whole sheet, add `--cyanotype-strength 1.4`
+with your chosen value from the [printable step test](samples/cyanotype-steps.pdf)
+or its [mirrored version](samples/cyanotype-steps-mirrored.pdf).
 
 ## Tests
 
