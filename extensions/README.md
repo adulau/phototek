@@ -90,6 +90,81 @@ when it needs dimensions missing from the metadata. No raw decoder is
 needed. Playback loads one image at a time and skips photos with no
 readable JPEG. Restart the show to pick up new imports.
 
+## PDF contact sheets
+
+Print a selection from an existing archive with Python 3.11+, Pillow and
+ReportLab. The standalone [pdf.py](pdf.py) script works without the importer,
+slideshow, GTK, ExifTool or a display.
+
+```sh
+python3 -m pip install Pillow reportlab
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/proofs.pdf \
+    --format A4 --per-page 12 --style raw
+```
+
+This makes a black sheet with three columns and four rows. **Raw** refers
+to the text-free layout. It uses JPEGs from the archive and leaves your
+originals untouched. Keep the output PDF outside the archive. A successful
+export replaces an existing PDF at that path.
+
+![Four Leica photographs on a text-free black sheet](../samples/pdf-raw.png)
+
+*The four [sample photographs](https://foo.be/phototek/sample/) on one
+landscape page with `--style raw --landscape --per-page 4`. Photographs
+© Alexandre Dulaunoy, [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).*
+
+### Choose the layout
+
+| `--style` | Printed page |
+| --- | --- |
+| `grid` (default) | Straight prints with frame numbers and searchable filenames. Dates appear where space allows. |
+| `rotated` | Prints with a fine border and a slight tilt in alternating directions. |
+| `raw` | Photographs only, with black borders and gutters. Centre crops fill each frame. Add `--no-crop` to see the entire image. |
+
+Use `--title "Street photography"` to change the heading on labelled sheets.
+A shared credit appears in the footer. If credits differ, they appear under
+the individual prints. The raw template omits all printed text, including
+the heading, credits and page numbers. Include credits separately when sharing.
+
+Add `--negative` to any style to invert the photographs. The paper, borders
+and labels keep their usual colours. See the [rotated negative sheet](../samples/pdf-negative.png)
+for an example. Use `--landscape` to turn the paper sideways independently
+of the print style.
+
+| `--format` | Portrait size | Default photos per page | Maximum |
+| --- | --- | ---: | ---: |
+| A1 | 594 × 841 mm | 96 | 384 |
+| A2 | 420 × 594 mm | 48 | 192 |
+| A3 | 297 × 420 mm | 24 | 96 |
+| A4 (default) | 210 × 297 mm | 12 | 48 |
+| A5 | 148 × 210 mm | 6 | 24 |
+
+If the whole selection is smaller than the default, the grid shrinks to fit
+the selection. Set `--per-page N` to fix the layout across exports, including
+a partially filled last page. For edge-to-edge black paper, choose borderless
+printing on a printer that supports it.
+
+### Filter a PDF
+
+Use the [slideshow filters](#pick-the-photos) to select dates, camera, lens,
+author and custom fields. Check the selection with `--list` before installing
+the PDF packages or choosing an output file.
+
+```sh
+python3 extensions pdf ~/Pictures/Phototek --from 2026-01-01 --to 2026-12-31 \
+    --camera M11 --lens Summicron --author Dulaunoy --meta "city=Brussels" --list
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/negatives.pdf \
+    --camera M11 --format A3 --per-page 8 --landscape --style rotated \
+    --negative --title "M11 Monochrom" --limit 24
+```
+
+Photos are ordered oldest first. Add `--shuffle` to randomise before applying
+`--limit`. The [same pairing rules](#one-slide-per-photo) keep a DNG and its
+matching JPEG in one frame. Printing tries the largest JPEG first, corrects
+orientation and downsamples for print at up to 300 pixels per inch. It tries
+the next available copy if decoding fails. Unreadable photos are reported
+and skipped. An empty selection leaves an existing PDF untouched.
+
 ## Add an extension
 
 1. Place a standalone Python script named `NAME.py` in this directory.

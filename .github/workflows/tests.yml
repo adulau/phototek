@@ -26,8 +26,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libimage-exiftool-perl \
-            python3-gi gir1.2-gtk-3.0 xvfb xauth
-          python -m pip install playwright==1.66.1 rawpy==0.28.0 Pillow==13.1.0
+            python3-gi gir1.2-gtk-3.0 xvfb xauth poppler-utils
+          python -m pip install playwright==1.66.1 rawpy==0.28.0 Pillow==13.1.0 reportlab==4.4.9
           exiftool -ver
           chromium --version
           python -c "from playwright.sync_api import sync_playwright"
@@ -59,11 +59,21 @@ jobs:
           timeout 20s xvfb-run -a -s '-screen 0 1600x1000x24' \
             /usr/bin/python3 -m unittest -v tests.gtk_slideshow
 
-      - name: Play the rendered Leica JPEGs on a virtual Linux display
+      - name: Render the Leica sample archive
         run: |
           python phototek.py "$RUNNER_TEMP/phototek-samples" "$RUNNER_TEMP/slideshow"
           python phototek.py --jpeg-cache "$RUNNER_TEMP/slideshow"
           mv "$RUNNER_TEMP/slideshow/previews" "$RUNNER_TEMP/embedded-previews"
+
+      - name: Print two sheets from the cached JPEGs
+        run: |
+          python extensions pdf "$RUNNER_TEMP/slideshow" "$RUNNER_TEMP/proofs.pdf" \
+            --format A3 --per-page 2 --style rotated --negative
+          pdfinfo "$RUNNER_TEMP/proofs.pdf" | grep -Eq '^Pages: +2$'
+          test "$(pdfimages -list "$RUNNER_TEMP/proofs.pdf" | grep -c ' image ')" -eq 4
+
+      - name: Play the rendered Leica JPEGs on a virtual Linux display
+        run: |
           test "$(python extensions slideshow "$RUNNER_TEMP/slideshow" --list | wc -l)" -eq 4
           timeout 20s xvfb-run -a /usr/bin/python3 extensions slideshow "$RUNNER_TEMP/slideshow" \
             --once --interval 0.2 --captions

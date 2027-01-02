@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Print a filtered Phototek archive as a PDF contact sheet."""
+
+import argparse
+import io
+import json
+import math
+import random
+import re
+import sys
+import tempfile
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+
+# ISO 216 dimensions in millimetres and default photographs per page.
+PAPER = {"A1": (594, 841, 96), "A2": (420, 594, 48), "A3": (297, 420, 24),
+         "A4": (210, 297, 12), "A5": (148, 210, 6)}
+MM = 72 / 25.4
+MARGIN = 10 * MM
+TOP = 26 * MM
+BOTTOM = 19 * MM
+
+
+def field(text):
+    key, sep, value = text.partition("=")
+    if not sep or not key:
+        raise argparse.ArgumentTypeError("expected KEY=VALUE")
+    return key, value
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path, help="read-only Phototek archive")
+    parser.add_argument("output", nargs="?", type=Path, help="PDF file outside the archive")
+    parser.add_argument("--format", type=str.upper, choices=PAPER, default="A4", help="paper size (default A4)")
+    parser.add_argument("--landscape", action="store_true", help="turn the page sideways")
+    parser.add_argument("--per-page", type=int, help="photos per page (defaults for A1–A5 are 96, 48, 24, 12, 6)")
+    parser.add_argument("--style", "--template", choices=("grid", "rotated", "raw"), default="grid",
+                        help="labelled grid, tilted prints or a text-free black sheet")
+    parser.add_argument("--no-crop", action="store_true", help="fit whole photographs in the raw template")
+    parser.add_argument("--negative", action="store_true", help="invert photo colours, keeping the labels readable")
+    parser.add_argument("--title", default="Contact sheet", help="heading printed on each page")
+    parser.add_argument("--from", dest="start", type=date.fromisoformat, default=date.min, metavar="YYYY-MM-DD")
+    parser.add_argument("--to", dest="end", type=date.fromisoformat, default=date.max, metavar="YYYY-MM-DD")
+    parser.add_argument("--camera", default="", help="match part of a camera model")
+    parser.add_argument("--lens", default="", help="match part of a lens model")
+    parser.add_argument("--author", default="", help="match part of a photographer's name")
+    parser.add_argument("--meta", type=field, action="append", default=[], metavar="KEY=VALUE",
+                        help="match a custom field exactly (repeatable)")
+    parser.add_argument("--shuffle", action="store_true", help="shuffle before applying the limit")
+    parser.add_argument("--limit", type=int, help="maximum number of photos")
+    parser.add_argument("--list", action="store_true", help="list the selection without writing a PDF")
+    args = parser.parse_args(argv)
+    if not args.list and not args.output:
+        parser.error("provide an output PDF or use --list")
+    if args.start > args.end:
+        parser.error("--from must be on or before --to")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be positive")
+    default = PAPER[args.format][2]
+    if args.per_page is not None and not 1 <= args.per_page <= 4 * default:
+        parser.error(f"--per-page must be between 1 and {4 * default} for {args.format}")
+    return args
+
+
+@dataclass
+class Photo:
+    digest: str
+    filename: str
+    taken: datetime
+    camera: str
+    lens: str
+    serial: str
+    credit: str
+    matches: bool
+    sources: list[tuple[Path, int]]
+
+    @property
+    def stem(self):
+        return Path(self.filename).stem.casefold().removeprefix(self.digest[:16] + "_")
+
+    @property
+    def capture(self):
+        return self.stem, self.taken, self.camera.casefold()
+
+
+def read_photo(root, path, args):
+    data = json.loads(path.read_bytes())
+    digest = path.stem
+    if (data["sha256"] != digest or not isinstance(data["filename"], str)
+            or not isinstance(data["tags"], dict) or not isinstance(data["custom"], dict)
+            or not isinstance(data.get("author", ""), str) or not isinstance(data.get("license", ""), str)):
+        raise ValueError("invalid metadata")
+    tags = {}
+    for key, value in data["tags"].items():
+        if isinstance(value, list):
+            value = ", ".join(map(str, value))
+        if value is not None and str(value).strip():
+            tags.setdefault(re.sub(r":Copy\d+:", ":", key), str(value).strip())
+    camera = tags.get("IFD0:Model") or tags.get("IFD0:Make", "")
+    lens = tags.get("ExifIFD:LensModel") or tags.get("Composite:LensID") or tags.get("ExifIFD:LensInfo", "")
+    serial = (tags.get("ExifIFD:SerialNumber") or tags.get("IFD0:CameraSerialNumber")
+              or tags.get("ExifIFD:BodySerialNumber", ""))
+    taken = datetime.fromisoformat(data["taken_at"])
+    author = data.get("author", "")
+    credit = " · ".join(filter(None, (author, data.get("license"))))
+    queries = ((args.camera, camera), (args.lens, lens), (args.author, author))
+    matches = (args.start <= taken.date() <= args.end
+               and all(query.casefold() in value.casefold() for query, value in queries)
+               and all(data["custom"].get(key) == value for key, value in args.meta))
+    photo = Photo(digest, data["filename"], taken, camera, lens, serial, credit, matches, [])
+    # Even outside the date range a reimported cache can belong to a matching DNG.
+    if not matches and not re.fullmatch(r"[a-f0-9]{64}", photo.stem):
+        return photo
+
+    cache = data.get("jpeg_cache")
+    relative = f"jpeg-cache/{digest}.jpg"
+    cached = root / relative
+    if (isinstance(cache, dict) and cache.get("path") == relative
+            and not cached.parent.is_symlink() and not cached.is_symlink() and cached.is_file()
+            and cached.stat().st_size == cache.get("bytes") and cache["bytes"] > 0):
+        photo.sources.append((cached, 1))  # Rendered pixels are already upright.
+    paths = [Path("previews") / f"{digest}.jpg"]
+    if photo.filename.lower().endswith((".jpg", ".jpeg")):
+        paths.append(Path(data["original"]))
+    for path in paths:
+        if path.is_absolute() or ".." in path.parts or path.suffix.lower() not in (".jpg", ".jpeg"):
+            continue
+        image = (root / path).resolve()
+        if image.is_relative_to(root) and image.is_file():
+            photo.sources.append((image, int(tags.get("IFD0:Orientation", 1))))
+    return photo
+
+
+def group_photos(photos):
+    """Attach JPEGs to an unambiguous DNG before ordering and limiting the sheet."""
+    raws = {p.digest: p for p in photos if p.filename.lower().endswith(".dng")}
+    captures = defaultdict(list)
+    for raw in raws.values():
+        if raw.matches:
+            captures[raw.capture].append(raw)
+    pairs = defaultdict(list)
+    for photo in photos:
+        if photo.digest in raws:
+            continue
+        if photo.stem in raws:
+            pairs[photo.stem].append(photo)
+        elif photo.matches:
+            owners = [p for p in captures[photo.capture]
+                      if not p.serial or not photo.serial or p.serial == photo.serial]
+            if len(owners) == 1:
+                pairs[owners[0].digest].append(photo)
+            else:
+                yield photo
+    for raw in raws.values():
+        if not raw.matches:
+            continue
+        members = pairs[raw.digest]
+        # An unknown serial on the DNG cannot join images from two cameras.
+        serials = {p.serial for p in (raw, *members) if p.serial}
+        for member in members:
+            if len(serials) <= 1 or (member.stem == raw.digest and not member.serial):
+                raw.sources.extend(member.sources)
+            elif member.matches:
+                yield member
+        yield raw
+
+
+def select_photos(args):
+    root = args.archive.resolve()
+    metadata = root / "metadata"
+    if metadata.is_symlink() or not metadata.is_dir():
+        raise ValueError(f"no Phototek metadata directory in {root}")
+    photos = []
+    for path in metadata.glob("*.json"):
+        if not re.fullmatch(r"[a-f0-9]{64}", path.stem) or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            photos.append(read_photo(root, path, args))
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+            print(f"Skipping {path.name}: {error}", file=sys.stderr)
+    selection = []
+    for photo in group_photos(photos):
+        if photo.sources:
+            selection.append(photo)
+        else:
+            print(f"Skipping {photo.filename}: no JPEG available", file=sys.stderr)
+    if not selection:
+        raise ValueError("no displayable photos matched")
+    if args.shuffle:
+        random.shuffle(selection)
+    else:
+        selection.sort(key=lambda p: (p.taken.isoformat(), p.filename, p.digest))
+    return selection[:args.limit]
+
+
+def load_image(photo, width, height, negative, crop=False):
+    """Prefer actual JPEG dimensions and fall back if the largest file is damaged."""
+    from PIL import Image, ImageOps
+
+    candidates = []
+    errors = (OSError, ValueError, Image.DecompressionBombError)
+    for path, orientation in photo.sources:
+        try:
+            with Image.open(path, formats=["JPEG"]) as image:
+                candidates.append((image.width * image.height, path, orientation))
+        except errors:
+            continue
+    transforms = {2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180,
+                  4: Image.Transpose.FLIP_TOP_BOTTOM, 5: Image.Transpose.TRANSPOSE,
+                  6: Image.Transpose.ROTATE_270, 7: Image.Transpose.TRANSVERSE, 8: Image.Transpose.ROTATE_90}
+    for _, path, orientation in sorted(candidates, key=lambda source: source[0], reverse=True):
+        try:
+            with Image.open(path, formats=["JPEG"]) as image:
+                # Downsample before rotation. EXIF orientations 5–8 exchange the axes.
+                size = (height, width) if orientation in (5, 6, 7, 8) else (width, height)
+                if crop:
+                    # Trim the pixels themselves so no hidden edges end up in the PDF.
+                    scale = min(300 / 72, image.width / size[0], image.height / size[1])
+                    pixels = tuple(max(1, round(n * scale)) for n in size)
+                    result = ImageOps.fit(image, pixels, method=Image.Resampling.LANCZOS)
+                else:
+                    image.thumbnail(tuple(math.ceil(n * 300 / 72) for n in size), Image.Resampling.LANCZOS)
+                    result = image
+                upright = result.convert("L" if result.mode == "L" else "RGB")
+                if orientation in transforms:
+                    upright = upright.transpose(transforms[orientation])
+                return ImageOps.invert(upright) if negative else upright
+        except errors:
+            continue
+    return None
+
+
+@dataclass(frozen=True)
+class Layout:
+    size: tuple[float, float]
+    per_page: int
+    columns: int
+    left: float
+    top: float
+    gap: float
+    width: float
+    height: float
+
+    def centre(self, slot):
+        row, column = divmod(slot, self.columns)
+        return (self.left + column * (self.width + self.gap) + self.width / 2,
+                self.size[1] - self.top - row * (self.height + self.gap) - self.height / 2)
+
+
+def layout(args, count):
+    width, height, default = PAPER[args.format]
+    if args.landscape:
+        width, height = height, width
+    width, height = width * MM, height * MM
+    per_page = args.per_page or min(count, default)
+    raw = args.style == "raw"
+    available_w, available_h = (width, height) if raw else (width - 2 * MARGIN, height - TOP - BOTTOM)
+    # Maximise the shorter side of a cell so either photo orientation fits.
+    columns = max(range(1, per_page + 1),
+                  key=lambda n: min(available_w / n, available_h / math.ceil(per_page / n)))
+    rows = math.ceil(per_page / columns)
+    if raw:
+        # A black border a little wider than the gutters, scaled with the frame size.
+        gap = 0.18 * min(width / (columns + 1), height / (rows + 1))
+        left = top = bottom = 1.75 * gap
+    else:
+        gap = 4 * MM
+        left, top, bottom = MARGIN + gap / 2, TOP + gap / 2, BOTTOM + gap / 2
+    return Layout((width, height), per_page, columns, left, top, gap,
+                  (width - 2 * left - gap * (columns - 1)) / columns,
+                  (height - top - bottom - gap * (rows - 1)) / rows)
+
+
+INK = "#20201e"
+MUTED = "#656560"
+ACCENT = "#bc3927"
+
+
+def label(pdf, x, y, text, width, size=9, colour=INK, font="Helvetica"):
+    text = " ".join(text.split())
+    if pdf.stringWidth(text, font, size) > width:
+        # Keep long titles and filenames inside their allotted space.
+        lo, hi = 0, len(text)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if pdf.stringWidth(text[:mid] + "…", font, size) <= width:
+                lo = mid
+            else:
+                hi = mid - 1
+        text = text[:lo] + "…"
+    pdf.setFillColor(colour)
+    pdf.setFont(font, size)
+    pdf.drawString(x, y, text)
+
+
+def draw_page(pdf, args, size, credit):
+    width, height = size
+    if args.style == "raw":
+        pdf.setFillGray(0)
+        # Cover the last pixel when a renderer rounds the page size up.
+        pdf.rect(-1, -1, width + 2, height + 2, fill=1, stroke=0)
+        return
+    right = width - MARGIN
+    y = height - 16 * MM
+    pdf.setFillColor(ACCENT)
+    pdf.circle(MARGIN + 5, y + 6, 5, fill=1, stroke=0)
+    label(pdf, MARGIN + 16, y, "Phototek", 100, 19, font="Helvetica-Bold")
+    label(pdf, MARGIN + 112, y, args.title, right - MARGIN - 205, 15, MUTED)
+    pdf.setFont("Helvetica-Bold", 9)
+    pdf.drawRightString(right, y + 1, args.format + "   /   " + ("NEGATIVE" if args.negative else "POSITIVE"))
+    pdf.setStrokeColor(INK)
+    pdf.setLineWidth(0.7)
+    pdf.line(MARGIN, height - 21 * MM, right, height - 21 * MM)
+    pdf.setStrokeColor("#bbbbb6")
+    pdf.line(MARGIN, 15 * MM, right, 15 * MM)
+    label(pdf, MARGIN, 10 * MM, credit, right - MARGIN - 70, 8, MUTED)
+    pdf.setFont("Helvetica-Bold", 8)
+    pdf.drawRightString(right, 10 * MM, f"PAGE   {pdf.getPageNumber():02d}")
+
+
+def draw_image(pdf, image, width, height, offset=0):
+    from reportlab.lib.utils import ImageReader
+
+    # Re-encode just the print-sized pixels, without embedding the original EXIF.
+    data = io.BytesIO()
+    image.save(data, format="JPEG", quality=93, subsampling=0)
+    pdf.drawImage(ImageReader(data), -width / 2, offset - height / 2, width, height)
+
+
+def draw_print(pdf, photo, image, number, width, height, show_credit, rotated):
+    """Draw one print about the cell centre, including its rotated bounding box."""
+    angle = (3, -4, -2.5, 3.5, -3, 2)[(number - 1) % 6] if rotated else 0
+    if rotated:
+        radians = math.radians(abs(angle))
+        c, s = math.cos(radians), math.sin(radians)
+        fit = min(width / (width * c + height * s), height / (height * c + width * s))
+        width, height = width * fit, height * fit
+        pdf.rotate(angle)
+    mat = 2 * MM if rotated else 0
+    text_size = min(9, max(6, width / 18))
+    caption = text_size * (3.6 if show_credit else 2.2)
+    scale = min((width - 2 * mat) / image.width, (height - 2 * mat - caption) / image.height)
+    w, h = image.width * scale, image.height * scale
+    # A narrow portrait still needs enough space for its label.
+    label_width = max(w, min(32 * MM, width - 2 * mat))
+    if rotated:
+        rect = (-label_width / 2 - mat, -(h + caption) / 2 - mat, label_width + 2 * mat, h + caption + 2 * mat)
+        pdf.setStrokeColor("#c5c5c0")
+        pdf.setLineWidth(0.5)
+        pdf.setFillColor("#ffffff")
+        pdf.rect(*rect, fill=1, stroke=1)
+
+    draw_image(pdf, image, w, h, caption / 2)
+    y = (caption - h) / 2 - 1.6 * text_size
+    index = f"{number:02d}"
+    prefix = pdf.stringWidth(index, "Helvetica-Bold", text_size) + 5
+    left = -label_width / 2
+    label(pdf, left, y, index, prefix, text_size, ACCENT, "Helvetica-Bold")
+    label(pdf, left + prefix, y, photo.filename, label_width - prefix, text_size, INK, "Helvetica-Bold")
+    stamp = photo.taken.date().isoformat()
+    if pdf.stringWidth(photo.filename + "   " + stamp, "Helvetica-Bold", text_size) + prefix < w:
+        pdf.setFillColor(MUTED)
+        pdf.setFont("Helvetica", text_size - 0.5)
+        pdf.drawRightString(w / 2, y, stamp)
+    if show_credit:
+        label(pdf, left, y - 1.35 * text_size, photo.credit, label_width, text_size - 0.5, MUTED)
+
+
+def render(args, photos, destination):
+    from reportlab.pdfgen.canvas import Canvas
+
+    sheet = layout(args, len(photos))
+    pdf = Canvas(str(destination), pagesize=sheet.size, pageCompression=1)
+    pdf.setTitle(args.title)
+    pdf.setCreator("Phototek")
+    credits = {photo.credit for photo in photos}
+    common = len(credits) == 1
+    if common:
+        pdf.setAuthor(photos[0].credit)
+    raw = args.style == "raw"
+    count = 0
+    for photo in photos:
+        image = load_image(photo, sheet.width, sheet.height, args.negative, crop=raw and not args.no_crop)
+        if image is None:
+            print(f"Skipping {photo.filename}: cannot decode JPEG", file=sys.stderr)
+            continue
+        slot = count % sheet.per_page
+        if slot == 0:
+            if count:
+                pdf.showPage()
+            draw_page(pdf, args, sheet.size, photo.credit if common else "")
+        pdf.saveState()
+        pdf.translate(*sheet.centre(slot))
+        if raw:
+            if args.no_crop:
+                scale = min(sheet.width / image.width, sheet.height / image.height)
+                draw_image(pdf, image, image.width * scale, image.height * scale)
+            else:
+                draw_image(pdf, image, sheet.width, sheet.height)
+        else:
+            draw_print(pdf, photo, image, count + 1, sheet.width, sheet.height, not common, args.style == "rotated")
+        pdf.restoreState()
+        count += 1
+    if not count:
+        raise ValueError("no readable JPEGs matched")
+    pdf.save()
+    return count, math.ceil(count / sheet.per_page)
+
+
+def write_sheet(args, photos):
+    target = args.output
+    if target.suffix.lower() != ".pdf":
+        raise ValueError("output must be a .pdf file")
+    if target.is_symlink() or target.resolve().is_relative_to(args.archive.resolve()):
+        raise ValueError("choose a PDF outside the archive, not a symbolic link")
+    # Only replace an existing proof once every page has been written successfully.
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        path = Path(temp) / "sheet.pdf"
+        counts = render(args, photos, path)
+        path.replace(target)
+    return counts
+
+
+def main():
+    args = parse_args()
+    try:
+        photos = select_photos(args)
+        if args.list:
+            for photo in photos:
+                print(f"{photo.taken.isoformat()}\t{photo.filename}\t{photo.camera}\t{photo.lens}")
+            return 0
+        count, pages = write_sheet(args, photos)
+        print(f"{args.output} — {count} photo{'s' if count != 1 else ''}, "
+              f"{pages} page{'s' if pages != 1 else ''} ({args.format})")
+        return 0
+    except ImportError:
+        print("pdf: install the renderer with python3 -m pip install Pillow reportlab", file=sys.stderr)
+        return 1
+    except (ValueError, OSError, RuntimeError) as error:
+        print(f"pdf: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -19,6 +19,11 @@ full-resolution JPEG rendered from the Typ 246 DNG as `L1000228.JPG`,
 with the same camera model and capture time. Importing the four DNGs
 alone gives each photo a single **Original ↓** link.
 
+The [PDF extension](../extensions/README.md#pdf-contact-sheets) uses the same
+four photos for the [text-free sheet](pdf-raw.png) and the [tilted negative
+prints](pdf-negative.png). Both use A4 landscape paper and four frames per page.
+The first example centre-crops the photos. The second inverts the tones.
+
 The [GitHub Actions workflow](../.github/workflows/tests.yml) caches the DNGs
 outside the checkout and verifies them against [SHA256SUMS](SHA256SUMS)
 on every run.

@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr
+from importlib.util import find_spec
+from pathlib import Path
+from unittest.mock import patch
+
+from extensions import pdf, slideshow
+from tests.test_jpeg import JPEG
+
+
+class ArchiveFixture(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "my archive"
+        for folder in ("metadata", "previews", "jpeg-cache"):
+            (self.root / folder).mkdir(parents=True)
+        self.output = self.root.parent / "my sheet.pdf"
+
+    def add(self, number, name, taken="2025-01-02T14:00:00", *, preview=JPEG, **values):
+        digest = f"{number:064x}"
+        data = dict(sha256=digest, filename=name, taken_at=taken, original=f"{digest[:16]}_{name}",
+                    author="Zoë", license="CC BY-SA 4.0", custom={"city": "Liège", "trip": "1"},
+                    tags={"IFD0:Model": "Leica M11", "ExifIFD:Copy1:LensModel": "Summicron 50"})
+        data.update(values)
+        (self.root / "metadata" / f"{digest}.json").write_text(json.dumps(data))
+        if preview is not None:
+            (self.root / "previews" / f"{digest}.jpg").write_bytes(preview)
+        return digest
+
+    def args(self, *options):
+        return pdf.parse_args([str(self.root), str(self.output), *options])
+
+
+class PdfSelectionTests(ArchiveFixture):
+    def test_standalone_filters_pairing_and_listing_match_slideshow(self):
+        digest = self.add(1, "street.DNG")
+        self.add(2, "STREET.JPG")
+        self.add(3, digest + ".jpg", "2026-04-04T00:00:00", tags={})
+        self.add(4, "later.DNG", "2025-01-31T23:59:59")
+        self.add(5, "earlier.DNG", "2025-01-01T23:59:59")
+        self.add(6, "different.DNG", custom={"trip": "2", "city": "Liège"})
+        self.add(7, "excluded.DNG", author="Bob")
+        options = ["--from", "2025-01-02", "--to", "2025-01-31", "--camera", "m11", "--lens", "CRON",
+                   "--author", "ZOË", "--meta", "city=Liège", "--meta", "trip=1", "--limit", "2"]
+        photos = pdf.select_photos(self.args(*options))
+        self.assertEqual(len(photos[0].sources), 3)
+        self.assertEqual([p.filename for p in photos], ["street.DNG", "later.DNG"])
+        self.assertEqual([p.filename for p in photos],
+                         [s.filename for s in slideshow.select_slides(self.args(*options))])
+        script = shutil.copy(pdf.__file__, self.root.parent)
+        # No PyPI packages, importer, slideshow, SQLite or HTML are present.
+        result = subprocess.check_output([sys.executable, "-S", script, self.root, *options, "--list"], text=True)
+        self.assertEqual([line.split("\t")[1] for line in result.splitlines()], ["street.DNG", "later.DNG"])
+        self.assertFalse(self.output.exists())
+
+    def test_ambiguous_pairs_and_damaged_sidecars(self):
+        self.add(1, "A.DNG", tags={})
+        self.add(2, "A.jpg", tags={"ExifIFD:SerialNumber": "1"})
+        self.add(3, "A.JPG", tags={"ExifIFD:SerialNumber": "2"})
+        self.add(4, "wrong.DNG", sha256="wrong")
+        self.add(5, "invalid.DNG", author=None)
+        self.add(6, "empty.DNG", preview=None)
+        self.add(7, "outside.JPG", preview=None, original="../outside.jpg")
+        (self.root.parent / "outside.jpg").write_bytes(JPEG)
+        digest = self.add(8, "link.DNG", preview=None)
+        (self.root / "previews" / f"{digest}.jpg").symlink_to(self.root.parent / "outside.jpg")
+        with redirect_stderr(io.StringIO()) as errors:
+            photos = pdf.select_photos(self.args())
+        self.assertCountEqual([p.filename for p in photos], ["A.DNG", "A.jpg", "A.JPG"])
+        self.assertEqual(errors.getvalue().count("Skipping"), 5)
+
+    def test_protect_archive_and_existing_output(self):
+        self.add(1, "A.DNG")
+        self.output.write_bytes(b"old proof")
+        with self.assertRaisesRegex(ValueError, "no displayable"):
+            pdf.select_photos(self.args("--camera", "Other"))
+        link = self.root.parent / "link"
+        link.symlink_to(self.root, target_is_directory=True)
+        for target in [self.root / "proof.pdf", link / "proof.pdf", self.root.parent / "other.jpg"]:
+            args = self.args()
+            args.output = target
+            with self.assertRaises(ValueError):
+                pdf.write_sheet(args, pdf.select_photos(args))
+            self.assertFalse(target.exists())
+        with patch.object(pdf, "render", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            pdf.write_sheet(self.args(), pdf.select_photos(self.args()))
+        self.assertEqual(self.output.read_bytes(), b"old proof")
+
+    def test_invalid_options(self):
+        for options in (["archive"], ["--format", "A6"], ["--per-page", "0"], ["--limit", "-1"],
+                        ["--format", "A5", "--per-page", "25"], ["--style", "bad"], ["--meta", "bad"],
+                        ["--from", "2026-01-01", "--to", "2025-12-31"]):
+            with self.subTest(options=options), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.args(*options)
+
+    def test_paper_defaults_and_override(self):
+        for paper, capacity in zip(("A1", "A2", "A3", "A4", "A5"), (96, 48, 24, 12, 6)):
+            args = self.args("--format", paper)
+            self.assertEqual(pdf.layout(args, 1000).per_page, capacity)
+            self.assertEqual(pdf.layout(args, 3).per_page, 3)
+            args.per_page = 7
+            self.assertEqual(pdf.layout(args, 1000).per_page, 7)
+
+
+@unittest.skipUnless(find_spec("PIL") and find_spec("reportlab") and
+                     all(shutil.which(command) for command in ("pdfinfo", "pdftotext", "pdftoppm")),
+                     "requires Pillow, ReportLab and Poppler tools")
+class PdfPrintTests(ArchiveFixture):
+    def write(self, *options):
+        args = self.args(*options)
+        return pdf.write_sheet(args, pdf.select_photos(args))
+
+    def text(self):
+        return subprocess.check_output(["pdftotext", "-layout", self.output, "-"],
+                                       text=True, stderr=subprocess.PIPE)
+
+    def pixels(self):
+        from PIL import Image
+        data = subprocess.check_output(["pdftoppm", "-r", "72", "-singlefile", "-png", self.output],
+                                       stderr=subprocess.PIPE)
+        return Image.open(io.BytesIO(data)).convert("RGB")
+
+    @staticmethod
+    def jpeg(size, colour):
+        from PIL import Image
+        data = io.BytesIO()
+        Image.new("RGB", size, colour).save(data, format="JPEG")
+        return data.getvalue()
+
+    def test_real_page_sizes_and_landscape(self):
+        self.add(1, "A.DNG")
+        for paper, mm in (("A1", (594, 841)), ("A2", (420, 594)), ("A3", (297, 420)),
+                          ("A4", (210, 297)), ("A5", (148, 210))):
+            self.write("--format", paper.lower())
+            info = subprocess.check_output(["pdfinfo", self.output], text=True)
+            match = re.search(r"Page size:\s+([\d.]+) x ([\d.]+) pts", info)
+            for dimension, expected in zip(match.groups(), mm):
+                self.assertAlmostEqual(float(dimension) * 25.4 / 72, expected, places=2)
+        self.write("--format", "A5", "--landscape")
+        self.assertEqual(self.pixels().size, (596, 420))
+
+    def test_pagination_captions_and_skipping_broken_images(self):
+        for number in range(1, 6):
+            self.add(number, f"frame{number}.DNG")
+        self.add(6, "frame1.JPG")
+        self.add(7, "broken.DNG", preview=b"not a JPEG")
+        with redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(self.write("--per-page", "2", "--title", "Liège proofs"), (5, 3))
+        self.assertIn("Skipping broken.DNG", errors.getvalue())
+        pages = self.text().split("\f")[:-1]
+        self.assertEqual(len(pages), 3)
+        self.assertEqual([re.findall(r"frame\d.DNG", page) for page in pages],
+                         [["frame1.DNG", "frame2.DNG"], ["frame3.DNG", "frame4.DNG"], ["frame5.DNG"]])
+        for page in pages:
+            self.assertIn("Liège proofs", page)
+            self.assertIn("Zoë", page)
+            self.assertNotIn(".JPG", page)
+
+    def test_largest_jpeg_cache_orientation_and_fallback(self):
+        digest = f"{1:064x}"
+        cache = self.root / "jpeg-cache" / f"{digest}.jpg"
+        cache.write_bytes(self.jpeg((120, 80), "blue"))
+        self.add(1, "A.DNG", tags={"IFD0:Orientation": 6}, jpeg_cache={
+            "path": f"jpeg-cache/{digest}.jpg", "bytes": cache.stat().st_size})
+        self.add(2, "A.JPG", tags={}, preview=self.jpeg((60, 40), "green"))
+
+        def image_size():
+            photo, = pdf.select_photos(self.args())
+            return pdf.load_image(photo, 200, 200, False).size
+
+        self.assertEqual(image_size(), (120, 80))
+        cache.write_bytes(b"corrupt".ljust(cache.stat().st_size, b" "))
+        self.assertEqual(image_size(), (60, 40))
+        cache.write_bytes(self.jpeg((160, 90), "blue") + b"bad size")
+        (self.root / "previews" / f"{2:064x}.jpg").write_bytes(b"bad")
+        self.assertEqual(image_size(), (8, 12))
+
+    def test_raw_template_is_a_black_three_by_four_sheet_without_text(self):
+        for i in range(13):
+            self.add(i, f"frame{i:02}.DNG", preview=self.jpeg((180, 120), "white"))
+        self.assertEqual(self.write("--style", "raw", "--format", "A4", "--title", "Hidden"), (13, 2))
+        self.assertFalse(self.text().strip())
+        image = self.pixels()
+
+        def white_runs(pixels):
+            light = [p[0] > 200 for p in pixels]
+            return sum(on and not prev for prev, on in zip([False] + light, light))
+
+        self.assertEqual(white_runs([image.getpixel((x, 100)) for x in range(image.width)]), 3)
+        self.assertEqual(white_runs([image.getpixel((100, y)) for y in range(image.height)]), 4)
+        self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
+        self.assertEqual(image.getpixel((215, 100)), (0, 0, 0))
+        self.assertEqual(image.getpixel((100, 60)), (255, 255, 255))
+        self.write("--template", "raw", "--no-crop", "--per-page", "12", "--limit", "1")
+        self.assertEqual(self.pixels().getpixel((100, 60)), (0, 0, 0))
+        self.assertFalse(self.text().strip())
+
+    def test_negative_raw_template_keeps_black_gutters_and_inverts_photos(self):
+        self.add(1, "photo.DNG", preview=self.jpeg((180, 120), "black"))
+        self.write("--style", "raw", "--negative", "--per-page", "12")
+        image = self.pixels()
+        self.assertEqual(image.getpixel((100, 100)), (255, 255, 255))
+        self.assertEqual(image.getpixel((300, 100)), (0, 0, 0))
+        self.assertEqual(image.getpixel((10, 100)), (0, 0, 0))
+        self.assertFalse(self.text().strip())
+
+    def test_launcher_rotates_prints_and_inverts_only_the_pixels(self):
+        self.add(1, "frame.JPG", preview=None, original="photo.jpg")
+        (self.root / "photo.jpg").write_bytes(self.jpeg((180, 120), (40, 100, 190)))
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        self.write()
+        positive = self.pixels()
+        subprocess.run([sys.executable, Path(pdf.__file__).parent, "pdf", self.root, self.output,
+                        "--negative", "--style", "rotated"], capture_output=True, check=True)
+        negative = self.pixels()
+        self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+        self.assertIn("frame.JPG", self.text())
+        self.assertEqual(negative.getpixel((1, 1)), (255, 255, 255))
+        centre = positive.width // 2, positive.height // 2
+        for a, b in zip(positive.getpixel(centre), negative.getpixel(centre)):
+            self.assertAlmostEqual(a + b, 255, delta=4)
+
+        def top_edge(image, x):
+            return next(y for y in range(100, image.height) if min(image.getpixel((x, y))) < 150)
+
+        self.assertEqual(top_edge(positive, 150), top_edge(positive, 450))
+        self.assertGreater(abs(top_edge(negative, 150) - top_edge(negative, 450)), 10)
