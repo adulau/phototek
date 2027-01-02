@@ -1,0 +1,99 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* A lead photograph and a grid of centred captions inspired by Magnum Photos. */
+:root {
+  --body-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --heading-font: var(--body-font);
+  --detail-font: var(--body-font);
+  --background: #fff;
+  --surface: #fff;
+  --text: #121414;
+  --secondary: #414746;
+  --muted: #606766;
+  --border: #bec4c3;
+  --divider: #dce1e0;
+  --panel: #f2f5f4;
+  --accent: #006d6b;
+  --emphasis: var(--accent);
+  --row-hover: #e6f4f2;
+  --backdrop: rgb(0 0 0 / 55%);
+}
+
+body { max-width: none; padding: 0 }
+header {
+  padding: 1.25rem 3vw;
+  font: bold 1.7rem Georgia, "Times New Roman", serif;
+  text-transform: uppercase;
+  letter-spacing: -.035em;
+}
+header::before { content: none }
+#appearance { text-transform: none }
+#appearance select { border: 0; padding: 0; background: transparent }
+form, main, nav:not([hidden]) { width: min(92%, 75rem); margin-inline: auto }
+form { margin-block: 1.75rem 2rem }
+h1 { font-size: clamp(2rem, 3vw, 2.75rem); letter-spacing: -.03em }
+#count { color: var(--accent); vertical-align: super }
+label { font-weight: 400 }
+input, select, button, dialog { border-radius: 0 }
+.filters button { color: var(--background); background: var(--text); border-color: var(--text) }
+.filters button:hover { color: var(--on-accent); background: var(--accent); border-color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.frame a:focus-visible { outline-offset: -4px }
+
+main:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch }
+article:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 17rem;
+  max-width: 37rem;
+  text-align: center;
+}
+.frame { background: var(--background); color: var(--muted) }
+article time { color: var(--accent); letter-spacing: .12em; font-size: .75rem }
+article h2 { font-size: 1.25rem; font-weight: 400; letter-spacing: 0; margin: .35rem 0 .75rem }
+article .custom { color: var(--muted); margin: 1rem 0 }
+article footer {
+  margin-top: auto;
+  justify-content: center;
+  border: 0;
+  padding-top: .5rem;
+  font-weight: 400;
+}
+.metadata { margin: 0; font-weight: inherit }
+article footer :is(a, button):hover { text-decoration: underline; text-underline-offset: .25em }
+
+/* Give the first visible result the full row, even when earlier cards are filtered out. */
+@media (min-width: 48em) {
+  article:nth-child(1 of :not([hidden])) {
+    display: grid;
+    flex-basis: 100%;
+    max-width: none;
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+    /* The date and actions share the spare height above and below the caption. */
+    grid-template-rows: 1fr repeat(5, auto) 1fr;
+    column-gap: 2rem;
+  }
+  article:nth-child(1 of :not([hidden])) .frame {
+    grid-row: 1 / -1;
+    align-self: center;
+    width: 100%;
+    margin: 0;
+  }
+  article:nth-child(1 of :not([hidden])) time { align-self: end }
+  article:nth-child(1 of :not([hidden])) h2 { font-size: clamp(1.5rem, 2.4vw, 2rem) }
+  article:nth-child(1 of :not([hidden])) footer { margin: 0; align-self: start }
+}
+
+.sheet-footer {
+  --text: #fff;
+  --secondary: #c7cdcc;
+  --border: #414545;
+  --accent: #96ded7;
+  --emphasis: var(--accent);
+  background: #0b0c0c;
+  border: 0;
+  margin-top: 3.5rem;
+  padding: 2rem max(4%, (100% - 75rem) / 2);
+  font-weight: 400;
+}
+.archive-stats button, .archive-stats strong { font-weight: 400 }
+.archive-stats strong { font-size: clamp(1.5rem, 2.5vw, 2rem) }
