@@ -11,9 +11,9 @@ Give photographs a caption and separate alternative text.
 ## Build the book
 
 Use [Quarto CLI](https://quarto.org/docs/get-started/) 1.11.10, Python 3 and
-the Liberation Sans and DejaVu Sans Mono fonts. On Ubuntu the font packages
-are `fonts-liberation2` and `fonts-dejavu-core`. Quarto supplies Typst and
-Libertinus Serif. Run from the repository root.
+DejaVu Sans Mono for the printed commands (`fonts-dejavu-core` on Ubuntu).
+Quarto supplies Typst. The book includes its other fonts and builds offline.
+Run from the repository root.
 
 ```sh
 quarto render manual --to all
@@ -42,6 +42,16 @@ identity](https://www.victorbalko.com/steidl-ci/index.html). The digits on the
 cover are the archive prefix of the frontispiece, `L1000713.DNG`.
 [`design/`](design/) holds the HTML stylesheet, the print layout and the
 EPUB reader stylesheet. Keep the two cover treatments in sync.
+
+The *legible* pairing from Stephen Waits’ [Tasteful Pairings](https://typst.app/universe/package/tasteful-pairings/)
+uses Lexend for headings and Literata for prose. The Typst layouts share
+[`pairing.typ`](design/pairing.typ). HTML and EPUB share [`fonts.css`](design/fonts.css).
+Both use the same local fonts, so readers can open the book without a font service.
+
+The [font files](fonts/) are unmodified static TrueType faces from
+[Lexend](https://github.com/googlefonts/lexend/tree/7894f02b2e7eabc48595f1d4eff3b17b48c6e651/fonts/lexend/ttf)
+and [Literata](https://github.com/googlefonts/literata/tree/0c2761b727a1b3a7cffd313c37f0f5163dfc7a63/fonts/ttf),
+distributed under the [SIL Open Font License 1.1](fonts/OFL.txt).
 
 The four JPEGs in `plates/` are embedded previews of the
 [Leica samples](https://foo.be/phototek/sample/). To reproduce them, follow

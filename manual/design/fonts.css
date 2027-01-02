@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Both the HTML and EPUB stylesheets sit one directory below the book root. */
+@font-face {
+  font-family: Lexend;
+  src: url("../fonts/Lexend-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: Lexend;
+  font-weight: 700;
+  src: url("../fonts/Lexend-Bold.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: Literata;
+  src: url("../fonts/Literata-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: Literata;
+  font-weight: 700;
+  src: url("../fonts/Literata-Bold.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: Literata;
+  font-style: italic;
+  src: url("../fonts/Literata-Italic.ttf") format("truetype");
+  font-display: swap;
+}

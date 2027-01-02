@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The four groups are the archive prefix of the frontispiece.
+#import "pairing.typ": legible
 #set page(width: 180mm, height: 245mm, margin: 13mm, fill: rgb("#cf3023"),
   header: none, footer: none, numbering: none)
-#set text(font: "Libertinus Serif", fill: rgb("#fffaf0"))
+#set text(font: legible.heading, fill: rgb("#fffaf0"))
 #set par(leading: 0pt, spacing: 0pt)
 #set block(spacing: 0pt)
 #align(right)[
@@ -16,4 +17,4 @@
   ]
 ]
 #v(1fr)
-#text(size: 11pt, font: "Liberation Sans")[Alexandre Dulaunoy] #h(1fr) #text(size: 14pt, style: "italic")[A field manual]
+#text(size: 11pt)[Alexandre Dulaunoy] #h(1fr) #text(font: legible.body, size: 13pt, style: "italic")[A field manual]

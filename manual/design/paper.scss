@@ -4,17 +4,18 @@ $web-font-path: false;
 $body-bg: #fff;
 $body-color: #111;
 $link-color: #b4281a;
-$font-family-sans-serif: "Times New Roman", "Liberation Serif", Times, serif;
+$font-family-sans-serif: Lexend, sans-serif;
+$font-family-base: Literata, serif;
 $headings-font-family: $font-family-sans-serif;
 $headings-font-weight: 400;
-$font-size-root: 19px;
-$line-height-base: 1.46;
+$font-size-root: 17px;
+$line-height-base: 1.6;
 $code-color: #161616;
 $code-bg: transparent;
 $code-block-bg: transparent;
 $code-block-border-left: #be2c1e;
 /*-- scss:rules --*/
-$grotesk: "Helvetica Neue", Helvetica, Arial, sans-serif;
+$grotesk: $font-family-sans-serif;
 #quarto-sidebar, #quarto-margin-sidebar, .nav-footer, figcaption, table, .page-navigation {
   font: .78rem/1.35 $grotesk;
 }
@@ -25,7 +26,10 @@ $grotesk: "Helvetica Neue", Helvetica, Arial, sans-serif;
 #quarto-sidebar .sidebar-item .chapter-number { display: inline-block; min-width: 1.4rem; color: $link-color; }
 #quarto-sidebar .sidebar-item .active { color: $link-color; }
 main { padding-top: 1.5rem; }
-h1 { font-weight: 400 !important; font-size: clamp(2.15rem, 3.9vw, 3.4rem); line-height: 1; letter-spacing: -.046em; }
+h1 { font-weight: 400 !important; font-size: clamp(2.15rem, 3.9vw, 3.4rem); line-height: 1.08; letter-spacing: -.046em; }
+// Stack the number and title without giving Quarto's intervening space a line.
+h1 .quarto-section-identifier:has(.chapter-number) { display: grid; line-height: 0; }
+h1 .chapter-title { line-height: 1.08; }
 h1 .chapter-number { display: block; font: .88rem $grotesk; color: $link-color; margin-bottom: .7rem; }
 #title-block-header:has(.subtitle) {
   padding: clamp(1.15rem, 3.5vw, 2rem);
@@ -46,7 +50,7 @@ h1 .chapter-number { display: block; font: .88rem $grotesk; color: $link-color; 
   }
 }
 h2 { font: 1.04rem/1.22 $grotesk; color: $link-color; border: 0; padding: 0; margin-top: 2rem; }
-h3 { font-size: 1.1rem; font-style: italic; }
+h3 { font-size: .96rem; font-weight: 700; }
 figcaption, .figure-caption { color: #242424; font-size: .73rem; text-align: left; }
 figure { margin: 1.6rem 0; }
 main > p, main section > p, main li {

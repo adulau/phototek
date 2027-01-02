@@ -14,5 +14,5 @@ for name in ("contact-sheet", "archive-size", "viewer-metadata", "steidl-dark", 
 
 # Render the cover and wiring diagram with the Typst bundled with Quarto.
 for drawing, ppi in (("cover", "185"), ("gallery", "250")):
-    subprocess.run(["quarto", "typst", "compile", "--root", ".", "--ppi", ppi,
+    subprocess.run(["quarto", "typst", "compile", "--root", ".", "--font-path", "fonts", "--ppi", ppi,
                     f"design/{drawing}.typ", f"figures/{drawing}.png"], cwd=root, check=True)
