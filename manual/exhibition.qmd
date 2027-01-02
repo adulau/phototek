@@ -69,40 +69,40 @@ Imagine a small room with a single photograph on the wall. Every eight seconds t
 
 ## Prepare the exhibition copy
 
-Work on your **studio computer** first. Make a folder called `Wall` in `Pictures`. Put only photographs cleared for the venue in it. For a private rehearsal of *Away*, use `L1001035.DNG` and `L1001082.DNG` from the sample card. For a gallery that should receive no originals, prepare approved delivery JPEGs and inspect their metadata before import.
+Work on your **studio computer**. Begin with the archive path `A` from [the first session](#sec-first-roll) and the two photographs marked `edit=Away` in [the edit](#sec-selection). The escalator should come before the hat. Compare the list with your approved proof before packing the show.
 
-The following creates a separate, portable archive. Every file in it travels to the venue, including the input pictures and their metadata. A filter alone cannot protect the rest of a collection. Check for private details, such as locations or serial numbers. Arrange a wall credit if you will leave captions off.
+```sh
+python3 extensions slideshow "$A" --meta edit=Away --list
+```
+
+The player can use only JPEGs that already exist. For a large screen, inspect the available resolution first. If you need better renders, run the following optional step in the studio with rawpy and Pillow. It updates the JPEG cache for the M11 files in the archive.
+
+```sh
+python3 phototek.py --jpeg-cache "$A" --camera M11 \
+  --jpeg-size 3840
+```
 
 ### Pack the player and pictures
 
-Start in the Phototek source directory with the environment from [the first session](#sec-first-roll) active. Use an empty destination. If `Gallery` already exists, put the previous edition aside before continuing. Replace the sample credit and licence with those for your work.
+Choose a new destination outside the archive. For a USB drive, make a folder. To send a ZIP instead, change the destination to `"$HOME/Away.zip"`. The ZIP opens into a single `Gallery` folder.
 
 ```sh
-KIT="$HOME/Gallery"
-mkdir "$KIT"
-cp extensions/slideshow.py manual/raspberry-pi/play.sh "$KIT/"
-python3 phototek.py "$HOME/Pictures/Wall" "$KIT/show" \
-  --author "Alexandre Dulaunoy" --license "CC BY-SA 4.0"
+python3 extensions slideshow "$A" --meta edit=Away \
+  --interval 8 --pi-kit "$HOME/Gallery"
 ```
 
-For DNGs, render the JPEG cache here while you have the raw decoder. Skip this command for a JPEG-only show. The Pi will play JPEGs directly.
-
-```sh
-python3 phototek.py --jpeg-cache "$KIT/show" --jpeg-size 3840
-```
+The exporter groups camera pairs and copies one JPEG per frame at the highest usable resolution. It checks JPEG structure with Python alone and tries decoding when Pillow is available. If a candidate fails, it tries the next version. Resolve warnings about missing pictures before leaving the studio.
 
 ### Sign off the order
 
 ```sh
-python3 "$KIT/slideshow.py" "$KIT/show" --list \
-  > "$KIT/frames.txt"
-cat "$KIT/frames.txt"
-du -sh "$KIT"
+cat "$HOME/Gallery/frames.txt"
+du -sh "$HOME/Gallery"
 ```
 
-Resolve any warnings. Check the names and order against your edit. In *Away*, the escalator comes before the hat. The player sorts by capture time. Exported JPEGs can lose their dates, so check the list again after any re-export. Preserve this list with the installation notes.
+Keep this frame list with the installation notes. The kit fixes the sequence, even if you used `--shuffle`. The launcher keeps the chosen pace. Omit `--once` for a continuous loop. Use `--captions` for on-screen credits or provide a wall credit.
 
-Copy the entire `Gallery` folder to the USB drive and eject it. You should have `slideshow.py`, `play.sh`, `frames.txt` and a `show` directory together. Leave the studio archive at home.
+Copy the entire `Gallery` folder to the drive. The numbered JPEGs and a short playlist in `show/` travel with the player. The playlist records filenames, times, equipment, credits and orientation. The original DNGs, custom fields and database stay in the studio. JPEGs are copied unchanged. Review their embedded metadata, including locations and serial numbers, before handing them over.
 
 {{< pagebreak >}}
 

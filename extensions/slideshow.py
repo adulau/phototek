@@ -1,14 +1,17 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Play an automatic slideshow from a read-only Phototek archive on Linux."""
+"""Play a Phototek slideshow on Linux or export a portable Raspberry Pi exhibition."""
 
 import argparse
 import json
 import random
 import re
+import shutil
 import stat
 import struct
 import sys
+import tempfile
+import zipfile
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -26,25 +29,41 @@ class Slide:
     orientation: int
     fallback: "Slide | None" = None
 
+    def listing(self):
+        return f"{self.taken.isoformat()}\t{self.filename}\t{self.camera}\t{self.lens}"
 
-def jpeg_pixels(path):
+
+def jpeg_pixels(path, *, check_end=False):
     """Read the JPEG frame dimensions without decoding pixels or loading EXIF."""
     try:
         with path.open("rb") as stream:
             if stream.read(2) != b"\xff\xd8":
                 return 0
+            pixels = 0
             while stream.read(1) == b"\xff":
                 marker = stream.read(1)
                 while marker == b"\xff":
                     marker = stream.read(1)
-                if marker in (b"\xd9", b"\xda"):  # End of image or start of scan.
+                if marker == b"\xda" and pixels:
+                    # Check after the scan starts, past any EXIF thumbnail.
+                    # A Leica MakerNotes trailer can follow the end marker.
+                    tail = b""
+                    while block := stream.read(1024 * 1024):
+                        if b"\xff\xd9" in tail + block:
+                            return pixels
+                        tail = block[-1:]
+                    break
+                if marker in (b"\xd9", b"\xda"):
                     break
                 size = int.from_bytes(stream.read(2), "big")
                 if size < 2:
                     break
                 if marker in (b"\xc0", b"\xc1", b"\xc2", b"\xc3") and size >= 8:
                     height, width = struct.unpack(">xHH", stream.read(5))
-                    return width * height
+                    pixels = width * height
+                    if not check_end:
+                        return pixels
+                    size -= 5
                 stream.seek(size - 2, 1)
     except (OSError, struct.error):
         pass
@@ -86,9 +105,11 @@ class Photo:
     def capture(self):
         return self.stem, self.taken, self.camera.casefold()
 
-    def slide(self):
+    def slide(self, measure=False):
         if len(self.images) > 1:
-            self.images.sort(key=Image.pixels, reverse=True)
+            # Measure the actual candidates before discarding all but one in a kit.
+            key = (lambda image: jpeg_pixels(image.path)) if measure else Image.pixels
+            self.images.sort(key=key, reverse=True)
         # Preserve the original caption even if playback has to try another file.
         slide = None
         for image in reversed(self.images):
@@ -209,10 +230,13 @@ def group_photos(photos):
         yield raw
 
 
-def select_slides(args):
+def select_slides(args, *, measure=False):
     root = args.archive.resolve()
     metadata = archive_path(root, "metadata")
     if not metadata.is_dir():
+        playlist = archive_path(root, "playlist.json")
+        if playlist.is_file():
+            return read_kit(root, playlist, args)
         raise ValueError(f"no Phototek metadata directory in {root}")
     photos = []
     for sidecar in metadata.glob("*.json"):
@@ -234,7 +258,154 @@ def select_slides(args):
         random.shuffle(selection)
     else:
         selection.sort(key=lambda p: (p.taken.isoformat(), p.filename, p.digest))
-    return [photo.slide() for photo in selection[:args.limit]]
+    return [photo.slide(measure) for photo in selection[:args.limit]]
+
+
+def read_kit(root, playlist, args):
+    """Keep the exhibition order, even when the studio shuffled the selection."""
+    if (args.meta or args.camera or args.lens or args.author or args.start != date.min
+            or args.end != date.max or args.pi_kit):
+        raise ValueError("use the source archive to filter or export an exhibition")
+    frames = json.loads(playlist.read_bytes())
+    if not isinstance(frames, list) or not frames:
+        raise ValueError("invalid or empty exhibition playlist")
+    slides = []
+    for number, frame in enumerate(frames, 1):
+        # Never interpret a caption or a path from the playlist as a file name.
+        path = archive_path(root, f"{number:06d}.jpg")
+        if not path.is_file():
+            raise ValueError(f"missing exhibition JPEG {path.name}")
+        if (not isinstance(frame, dict) or type(frame.get("orientation")) is not int
+                or not all(isinstance(frame.get(key), str)
+                           for key in ("taken", "filename", "camera", "lens", "credit"))):
+            raise ValueError(f"invalid exhibition frame {number}")
+        slides.append(Slide(path, datetime.fromisoformat(frame["taken"]), frame["filename"],
+                            frame["camera"], frame["lens"], frame["credit"], frame["orientation"]))
+    if args.shuffle:
+        random.shuffle(slides)
+    return slides[:args.limit]
+
+
+def usable_jpeg(path):
+    """Decode at reduced size if Pillow is installed, otherwise check JPEG structure."""
+    try:
+        from PIL import Image as decoder
+    except ImportError:
+        return jpeg_pixels(path, check_end=True) > 0
+    try:
+        with decoder.open(path, formats=["JPEG"]) as image:
+            image.draft("RGB", (1, 1))
+            image.load()
+        return True
+    except (OSError, ValueError, decoder.DecompressionBombError):
+        return False
+
+
+def exhibition_image(slide):
+    """Try the same alternatives as the player without requiring a display."""
+    candidate = slide
+    while candidate:
+        if usable_jpeg(candidate.path):
+            return candidate
+        print(f"Skipping unreadable JPEG {candidate.path.name}", file=sys.stderr)
+        candidate = candidate.fallback
+    raise ValueError(f"no usable JPEG for {slide.filename}")
+
+
+def pi_launcher(args):
+    if args.monitor not in ("primary", "external") and not args.monitor.isdecimal():
+        raise ValueError("use primary, external or a monitor number")
+    options = f"--monitor {args.monitor} --interval {args.interval:g}"
+    for name in ("captions", "once", "windowed"):
+        if getattr(args, name):
+            options += f" --{name}"
+    return f"""#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Run from the exhibition user's desktop session. Quit with Q or Esc.
+cd "$(dirname "$0")" || exit 1
+for attempt in 1 2 3; do
+    echo "$(date) — Phototek start $attempt" >&2
+    /usr/bin/python3 slideshow.py show {options} "$@" && exit 0
+    if [ "$attempt" -lt 3 ]; then
+        sleep 5
+    fi
+done
+exit 1
+"""
+
+
+PI_README = """Phototek exhibition
+
+Use Raspberry Pi OS with the desktop and Python 3.11 or newer.
+In Terminal on the Pi, install the player dependencies while online.
+
+    sudo apt update
+    sudo apt install python3 python3-gi gir1.2-gtk-3.0
+
+Copy this folder to ~/Gallery. From the desktop run
+
+    sh "$HOME/Gallery/play.sh"
+
+Compare the sequence with frames.txt. Space pauses, arrows step, C toggles
+credits and Q quits. Disable screen blanking and the display's sleep timer.
+To start on desktop login with labwc, append this line once to
+~/.config/labwc/autostart, keeping any existing lines.
+
+    sh "$HOME/Gallery/play.sh" >"$HOME/gallery.log" 2>&1 &
+
+Keep the folder together. JPEGs retain their embedded metadata.
+Photographs retain their own licences. Player and launcher are AGPL-3.0-only.
+https://github.com/adulau/phototek
+https://adulau.github.io/phototek/exhibition.html#sec-pi
+"""
+
+
+def export_pi_kit(args, slides):
+    target = args.pi_kit
+    if target.resolve().is_relative_to(args.archive.resolve()):
+        raise ValueError("choose a kit destination outside the archive")
+    if target.exists() or target.is_symlink():
+        raise ValueError(f"kit destination already exists: {target}")
+    launcher = pi_launcher(args)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".phototek-") as temp:
+        kit = Path(temp) / "Gallery"
+        show = kit / "show"
+        show.mkdir(parents=True)
+        script = Path(__file__).resolve()
+        shutil.copyfile(script, kit / "slideshow.py")
+        license_file = script.parent.parent / "LICENSE"
+        if script.parent.name == "extensions" and license_file.is_file() and not license_file.is_symlink():
+            shutil.copyfile(license_file, kit / "LICENSE")
+        (kit / "play.sh").write_text(launcher, encoding="utf-8", newline="\n")
+        (kit / "play.sh").chmod(0o755)
+        (kit / "README.txt").write_text(PI_README, encoding="utf-8")
+        frames = []
+        images = []
+        for number, slide in enumerate(slides, 1):
+            image = exhibition_image(slide)
+            images.append((image.path, show / f"{number:06d}.jpg"))
+            frames.append(dict(taken=slide.taken.isoformat(), filename=slide.filename,
+                               camera=slide.camera, lens=slide.lens, credit=slide.credit,
+                               orientation=image.orientation))
+        (show / "playlist.json").write_text(json.dumps(frames, ensure_ascii=False), encoding="utf-8")
+        (kit / "frames.txt").write_text("".join(s.listing() + "\n" for s in slides),
+                                        encoding="utf-8", newline="\n")
+        if target.suffix.lower() == ".zip":
+            # Stream JPEGs straight into the ZIP without staging a second copy.
+            packed = Path(temp) / "Gallery.zip"
+            with zipfile.ZipFile(packed, "w", strict_timestamps=False) as archive:
+                for path in kit.rglob("*"):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(temp))
+                for source, dest in images:
+                    archive.write(source, dest.relative_to(temp))
+            packed.rename(target)
+        else:
+            for source, dest in images:
+                shutil.copyfile(source, dest)
+            kit.rename(target)
+    print(f"Exported {len(slides)} photos to {target}")
 
 
 def monitor_index(choice, count, primary):
@@ -429,6 +600,8 @@ def parse_args(argv=None):
     listing = parser.add_mutually_exclusive_group()
     listing.add_argument("--list-monitors", action="store_true", help="show available display numbers and exit")
     listing.add_argument("--list", action="store_true", help="print the selected photos without starting GTK")
+    listing.add_argument("--pi-kit", type=Path, metavar="DEST",
+                         help="export the selection and Raspberry Pi player to a new folder or .zip")
     parser.add_argument("--monitor", default="primary", help="primary (default), external or a monitor number")
     parser.add_argument("--windowed", action="store_true", help="start in a movable window")
     parser.add_argument("--interval", type=float, default=5, help="seconds per photo (default: 5)")
@@ -460,10 +633,13 @@ def main():
     try:
         if args.list_monitors:
             return play(args, [])
-        slides = select_slides(args)
+        slides = select_slides(args, measure=bool(args.pi_kit))
+        if args.pi_kit:
+            export_pi_kit(args, slides)
+            return 0
         if args.list:
             for slide in slides:
-                print(f"{slide.taken.isoformat()}\t{slide.filename}\t{slide.camera}\t{slide.lens}")
+                print(slide.listing())
             return 0
         return play(args, slides)
     except (ValueError, OSError, RuntimeError) as error:
