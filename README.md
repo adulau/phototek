@@ -420,6 +420,10 @@ python3 extensions pdf ~/Pictures/Phototek ~/Pictures/strengths.pdf \
     --cyanotype-test --photo L1000228.DNG --mirror
 ```
 
+Once the print dries, [save your preferred strength in a profile](extensions/README.md#save-a-cyanotype-profile)
+for that printer, ink, transparency and paper. Add `--cyanotype-profile studio`
+to future exports to reuse the strength you saved as `studio`.
+
 ## Tests
 
 The [Tests workflow](https://github.com/adulau/phototek/actions/workflows/tests.yml)

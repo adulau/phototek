@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 import math
+import os
 import random
 import re
 import sys
@@ -23,6 +24,93 @@ MARGIN = 10 * MM
 TOP = 26 * MM
 BOTTOM = 19 * MM
 DEFAULT_TEST_STRENGTHS = (1.0, 1.2, 1.4, 1.6, 1.8, 2.0)
+PROFILE_FIELDS = ("printer", "ink", "transparency", "paper")
+
+
+def profile_dir():
+    config = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+    if not config.is_absolute():
+        config = Path.home() / ".config"
+    return config / "phototek" / "cyanotype"
+
+
+def profile_name(text):
+    name = text.strip()
+    if not name or not name.isprintable() or "/" in name or "\\" in name or name.startswith("."):
+        raise argparse.ArgumentTypeError("use a printable profile name without path separators or a leading dot")
+    return name
+
+
+def validate_profile(profile):
+    strength = profile.get("strength") if isinstance(profile, dict) else None
+    if type(strength) not in (int, float) or not 1 <= strength <= 3:
+        raise ValueError("strength must be a number between 1 and 3")
+    for key in PROFILE_FIELDS:
+        value = profile.get(key)
+        if not isinstance(value, str) or not value.strip() or not value.isprintable():
+            raise ValueError(f"{key} must be a non-empty, printable value")
+
+
+def read_profile(name):
+    path = profile_dir() / f"{name}.json"
+    try:
+        profile = json.loads(path.read_text(encoding="utf-8"))
+        validate_profile(profile)
+    except FileNotFoundError:
+        raise ValueError(f"unknown cyanotype profile {name!r}. Use 'profiles list' to see saved profiles") from None
+    except ValueError as error:
+        raise ValueError(f"cannot read {path}: {error}") from error
+    return profile
+
+
+def profile_summary(name, profile):
+    materials = ", ".join(f"{key}={profile[key]}" for key in PROFILE_FIELDS)
+    return f"{name} — strength {profile['strength']}, {materials}"
+
+
+def manage_profiles(argv):
+    parser = argparse.ArgumentParser(prog="pdf profiles", description="Manage local cyanotype print profiles.")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("list", help="show saved strengths and materials")
+    save = commands.add_parser("save", help="save a strength chosen from a printed test")
+    save.add_argument("name", type=profile_name)
+    save.add_argument("--strength", type=float, required=True, help="fixed cyanotype strength from 1 to 3")
+    for key in PROFILE_FIELDS:
+        save.add_argument(f"--{key}", required=True, type=str.strip)
+    save.add_argument("--replace", action="store_true", help="allow replacing an existing profile")
+    args = parser.parse_args(argv)
+    folder = profile_dir()
+    if args.action == "list":
+        paths = sorted(folder.glob("*.json"))
+        if not paths:
+            print("No saved cyanotype profiles.")
+        status = 0
+        for path in paths:
+            try:
+                print(profile_summary(path.stem, read_profile(path.stem)))
+            except (ValueError, OSError) as error:
+                print(f"pdf: {error}", file=sys.stderr)
+                status = 1
+        return status
+
+    profile = {key: getattr(args, key) for key in PROFILE_FIELDS}
+    profile["strength"] = args.strength
+    validate_profile(profile)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{args.name}.json"
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        path = Path(temp) / "profile.json"
+        path.write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if args.replace:
+            path.replace(target)
+        else:
+            # Publish the complete file only if no other process saved this name first.
+            try:
+                target.hardlink_to(path)
+            except FileExistsError:
+                save.error(f"profile {args.name!r} already exists. Use --replace to update it")
+    print(f"Saved {profile_summary(args.name, profile)}")
+    return 0
 
 
 def field(text):
@@ -45,7 +133,8 @@ def strengths(text):
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="Use 'python3 extensions pdf profiles --help' to save or list cyanotype profiles.")
     parser.add_argument("archive", type=Path, help="read-only Phototek archive")
     parser.add_argument("output", nargs="?", type=Path, help="PDF file outside the archive")
     parser.add_argument("--format", type=str.upper, choices=PAPER, default="A4", help="paper size (default A4)")
@@ -60,6 +149,8 @@ def parse_args(argv=None):
                            help="make grayscale negatives with automatic strength per photo")
     parser.add_argument("--cyanotype-strength", type=float, metavar="FACTOR",
                         help="use a fixed strength with --cyanotype (1 to 3, higher is darker)")
+    parser.add_argument("--cyanotype-profile", type=profile_name, metavar="NAME",
+                        help="make cyanotype negatives using a saved print profile")
     parser.add_argument("--cyanotype-test", action="store_true",
                         help="compare labelled strengths on the first readable matching photo")
     parser.add_argument("--test-strengths", type=strengths, metavar="N,N,...",
@@ -85,6 +176,10 @@ def parse_args(argv=None):
         parser.error("--from must be on or before --to")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.cyanotype_profile:
+        if args.negative or args.cyanotype_test or args.cyanotype_strength is not None:
+            parser.error("--cyanotype-profile conflicts with --negative, --cyanotype-test and --cyanotype-strength")
+        args.cyanotype = True
     if args.cyanotype_test:
         if args.negative or args.cyanotype_strength is not None:
             parser.error("--cyanotype-test cannot be combined with --negative or --cyanotype-strength")
@@ -106,6 +201,10 @@ def parse_args(argv=None):
     default = PAPER[args.format][2]
     if args.per_page is not None and not 1 <= args.per_page <= 4 * default:
         parser.error(f"--per-page must be between 1 and {4 * default} for {args.format}")
+    if args.cyanotype_profile:
+        profile = read_profile(args.cyanotype_profile)
+        args.cyanotype_strength = profile["strength"]
+        print(f"Using {profile_summary(args.cyanotype_profile, profile)}", file=sys.stderr)
     return args
 
 
@@ -557,8 +656,12 @@ def write_sheet(args, photos):
 
 
 def main():
-    args = parse_args()
     try:
+        # Keep accepting an archive named "profiles" for ordinary PDF exports.
+        argv = sys.argv[1:]
+        if argv[:1] == ["profiles"] and (len(argv) == 1 or argv[1] in ("list", "save", "-h", "--help")):
+            return manage_profiles(argv[1:])
+        args = parse_args(argv)
         photos = select_photos(args)
         if args.list:
             for photo in photos:
