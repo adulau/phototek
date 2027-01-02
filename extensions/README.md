@@ -70,13 +70,25 @@ first 50 photos after ordering. Set `--interval` in seconds (0.1 to 86400)
 and use `--once` to exit after one pass. Run
 `python3 extensions slideshow --help` for all options.
 
-The slideshow reads the selection once at startup. It prefers a
-[rendered JPEG](../README.md#high-quality-jpeg-cache) and falls back to the
-embedded preview. No raw decoder is needed for playback. For standalone
-JPEGs it uses the credited copy or the original. It skips DNGs without
-either kind of preview. Listing checks paths
-without decoding photos. Playback loads one image at a time and skips
-unreadable images. Restart the show to pick up new imports.
+### One slide per photo
+
+The slideshow pairs a DNG with its camera JPEG when the filename before
+the extension, capture time and camera model match. Different camera serial
+numbers or multiple possible DNGs keep the files separate. A reimported
+cache file named `<sha256>.jpg` follows its DNG's date and filters, even if
+the JPEG has lost its camera tags. Grouping happens before `--shuffle`
+and `--limit` and leaves the archive and contact sheet unchanged.
+
+The slide keeps the DNG caption and uses the JPEG with the most pixels
+among the [rendered cache](../README.md#high-quality-jpeg-cache), embedded
+preview and matching camera JPEG. The render wins a tie. If playback
+cannot open the selected image, it tries the next version on the same
+slide. Standalone JPEGs use the credited copy or the original.
+
+The slideshow reads the selection once at startup. It checks JPEG headers
+when it needs dimensions missing from the metadata. No raw decoder is
+needed. Playback loads one image at a time and skips photos with no
+readable JPEG. Restart the show to pick up new imports.
 
 ## Add an extension
 

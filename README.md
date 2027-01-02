@@ -30,7 +30,8 @@ python3 phototek.py /media/LEICA/DCIM ~/Pictures/Phototek \
 
 The same command works for JPEG-only cards and mixed DNG/JPEG cards from
 different cameras. A pair such as `IMG_0001.DNG` and `IMG_0001.JPG` gets two
-separate cards on the sheet.
+separate cards on the sheet. The [slideshow](extensions/README.md#one-slide-per-photo)
+shows one slide for a matching pair using the highest-resolution JPEG available.
 
 Open `~/Pictures/Phototek/index.html` in a browser. Click a photo to open the
 [full-screen viewer](samples/viewer.png), **Original** for the archived file, **JSON** for its sidecar or
@@ -41,8 +42,8 @@ server. You can move the archive as a unit.
 
 Phototek **automatically renders Leica M Monochrom (Typ 246) DNGs** after
 import. Other cameras keep their embedded previews unless you request a
-render. The contact sheet, full-screen viewer and slideshow automatically
-prefer a cached JPEG. The original download always points to the archived file.
+render. The contact sheet and full-screen viewer automatically prefer a
+cached JPEG. The original download always points to the archived file.
 
 Install the optional renderer and fill in the cache for an existing archive
 without reconnecting the card.
