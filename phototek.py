@@ -349,8 +349,10 @@ def breakdown_rows(kind, groups):
 
 def theme_names():
     extra = sorted(path.stem for path in THEME_DIR.glob("*.css")
-                   if path.is_file() and path.stem != "classic"
+                   if path.is_file() and path.stem not in ("classic", "system")
                    and re.fullmatch(r"[a-z][a-z0-9_-]*", path.stem))
+    if "dark" in extra:
+        extra.insert(extra.index("dark") + 1, "system")
     return ["classic", *extra]
 
 
@@ -360,14 +362,22 @@ def theme_markup(default):
     if default not in names:
         raise ValueError(f"unknown theme {default!r}, choose from {', '.join(names)}")
     styles, options = [], []
+    dark_query = "(prefers-color-scheme: dark)"
     for name in names:
+        selected = " selected" if name == default else ""
+        if name == "system":
+            # Let the browser toggle the existing Dark stylesheet over Classic.
+            options.append(f'<option value="system" data-theme="dark" '
+                           f'data-media="{dark_query}"{selected}>System</option>')
+            continue
         css = (THEME_DIR / f"{name}.css").read_text(encoding="utf-8")
         # A literal closing style tag in a CSS string must stay inside the stylesheet.
         css = css.replace("</", r"<\/")
         media = "all" if name == default else "not all"
+        if default == "system" and name == "dark":
+            media = dark_query
         attrs = "" if name == "classic" else f' data-theme="{name}" media="{media}"'
         styles.append(f"<style{attrs}>\n{css}</style>")
-        selected = " selected" if name == default else ""
         label = name.replace("-", " ").replace("_", " ").title()
         options.append(f'<option value="{name}"{selected}>{label}</option>')
     return "\n".join(styles), "".join(options)

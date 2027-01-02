@@ -36,17 +36,38 @@ server. You can move the archive as a unit.
 
 ### Choose a theme
 
-Use the **Theme** menu to switch between **Classic** and [**Dark**](samples/dark.png)
-without changing your filters or current page. The sheet opens in Classic by
-default. Your browser remembers your choice for that archive when local storage
-is available.
+Use the **Theme** menu without changing your filters or current page. Your
+browser remembers the choice for that archive when local storage is available.
+
+| Theme | Appearance |
+| --- | --- |
+| **Classic** | The original light theme and the default for new sheets. |
+| **[Dark](samples/dark.png)** | A fixed dark background with light text. |
+| **System** | Switches between Classic and Dark as your operating system changes, even while the sheet is open. |
+| **Fondation** | Exhibition cards with their own [light](samples/fondation-light.png) and [dark](samples/fondation-dark.png) palettes that follow your system. |
 
 Use `--theme` on import or rebuild to set the default for readers who have
-no saved preference. To open an existing archive in Dark by default, run
+no saved preference. To follow the operating system on an existing archive, run
 
 ```sh
-python3 phototek.py --rebuild ~/Pictures/Phototek --theme dark
+python3 phototek.py --rebuild ~/Pictures/Phototek --theme system
 ```
+
+### Make your own theme
+
+The [Fondation stylesheet](themes/fondation.css) takes inspiration from the
+[Fondation Henri Cartier-Bresson](https://fhcb.paris/). It uses local fonts,
+orange accents and alternating pastel captions. Try it with `--theme fondation`.
+
+<details>
+<summary>Preview Fondation in your current colour scheme</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="samples/fondation-dark.png">
+  <img src="samples/fondation-light.png" alt="Three Leica photographs by Alexandre Dulaunoy with coloured captions in the Fondation theme">
+</picture>
+
+</details>
 
 To add a theme, create a CSS file beside [classic.css](themes/classic.css).
 For example, save the following as `themes/ocean-blue.css` and rebuild the
@@ -58,10 +79,27 @@ sheet to add **Ocean Blue** to the menu.
   --accent: #165877;
   --mark: #20789a;
 }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #10232c;
+    --surface: #183541;
+    --panel: #234754;
+    --text: #f0f7fa;
+    --secondary: #c6dce5;
+    --muted: #accad7;
+    --accent: #90e2ff;
+    --on-accent: #10232c;
+    --emphasis: #90e2ff;
+    --row-hover: #264d60;
+  }
+}
 ```
 
 Start the filename with a lowercase letter and use lowercase letters, digits,
-hyphens or underscores before `.css`. Each theme inherits the Classic layout
+hyphens or underscores before `.css`. The name `system` is reserved for the
+automatic switch between Classic and Dark. Each theme inherits the Classic layout
 and can override variables or add CSS rules. See [dark.css](themes/dark.css)
 for a full palette. Phototek embeds the styles in `index.html`, so the archive
 works offline without a copy of the `themes/` directory.

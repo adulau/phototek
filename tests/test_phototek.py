@@ -119,6 +119,12 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn("invalid choice", result.stderr)
         self.assertEqual(index.read_text(), dark)
 
+        subprocess.run([*command, "system"], check=True)
+        system = index.read_text()
+        self.assertIn('<style data-theme="dark" media="(prefers-color-scheme: dark)">', system)
+        self.assertEqual(system.count('<style data-theme="dark"'), 1)
+        self.assertIn('selected>System</option>', system)
+
     def test_bad_file_does_not_prevent_later_imports(self):
         (self.card / "bad.dng").touch()
         (self.card / "good.dng").write_bytes(b"good")
