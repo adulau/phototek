@@ -25,7 +25,8 @@ jobs:
       - name: Install test dependencies and check the runner's Chromium
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
+          sudo apt-get install -y --no-install-recommends libimage-exiftool-perl \
+            python3-gi gir1.2-gtk-3.0 xvfb xauth
           python -m pip install playwright==1.66.1
           exiftool -ver
           chromium --version
@@ -52,3 +53,10 @@ jobs:
         env:
           PHOTOTEK_SAMPLES: ${{ runner.temp }}/phototek-samples
         run: python -m unittest -v
+
+      - name: Play the Leica slideshow on a virtual Linux display
+        run: |
+          python phototek.py "$RUNNER_TEMP/phototek-samples" "$RUNNER_TEMP/slideshow"
+          test "$(python extensions slideshow "$RUNNER_TEMP/slideshow" --list | wc -l)" -eq 3
+          timeout 20s xvfb-run -a /usr/bin/python3 extensions slideshow "$RUNNER_TEMP/slideshow" \
+            --once --interval 0.2 --captions
