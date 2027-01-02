@@ -22,14 +22,18 @@ quarto render manual --to all
 Open `manual/_book/index.html` through a local web server for search, or read
 `manual/_book/phototek.pdf` and `manual/_book/phototek.epub` offline. To work
 on the HTML with live reload, run `quarto preview manual --to html`. Render
-all formats again to update the downloads. Check print page breaks and the
-two write-in records after changes to the text.
+all formats again to update the downloads. Check the print page breaks, especially
+the write-in records for card import, gallery handover and the cyanotype bench.
 
 The [pre-render script](prepare.py) copies the published screenshots from
-[`samples/`](../samples/) to `figures/` and renders the EPUB cover from
-the [print cover](design/cover.typ). It uses the Python standard library.
+[`samples/`](../samples/) to `figures/` and renders the [cover](design/cover.typ)
+and [gallery wiring diagram](design/gallery.typ). It uses the Python standard library.
 The book build needs no archive, camera files, Python packages or TeX.
 The sample commands are printed without executing them.
+
+The [gallery launcher](raspberry-pi/play.sh) accompanies the
+[Raspberry Pi installation guide](exhibition.qmd#sec-pi). It runs on the player
+as the desktop user. The book build never starts a slideshow.
 
 ## Design and photographs
 

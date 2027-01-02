@@ -54,3 +54,157 @@ sudo apt install python3-gi gir1.2-gtk-3.0
 By default, pictures fit the screen uncropped, advance every five seconds and loop. Set `--interval` between 0.1 and 86400 seconds. The command above plays once. Omit `--once` for the installation. For a silent wall of 24 frames at eight seconds each, allow about three minutes and twelve seconds per cycle.
 
 Watch a full cycle. Walk to the edges of the room, check for clipped projections and look at the first frame after the last. If captions are off, plan a credit panel. Disable sleep and notifications on the playback machine. The player reads the selection once and loads one image at a time, trying alternatives for bad JPEGs. Restart it after changing the selection or importing new files.
+
+{{< pagebreak >}}
+
+## A Raspberry Pi in the gallery {#sec-pi}
+
+Imagine a small room with a single photograph on the wall. Every eight seconds the image changes. At closing time the attendant shuts down the player. Tomorrow the same sequence will start without your laptop, a network connection or a visitor pressing Play.
+
+![One player, one screen. The dashed line is a one-time transfer. The solid red cable stays connected. The player and display have separate power supplies.](figures/gallery.png){fig-alt="Copy the Gallery folder by USB from the studio computer to a Raspberry Pi 5. Eject the drive. Connect a 27 W USB-C supply to the Pi and a micro HDMI to HDMI cable from HDMI0 to a powered screen or projector."}
+
+**Pack for the room.** This example uses a Raspberry Pi 5 with 4 GB of memory, a ventilated case with cooling, a 27 W USB-C supply, a microSD card of 32 GB or larger with room for the show, and a micro HDMI to HDMI cable. Bring a card reader, USB drive, keyboard and mouse. Label both ends of the cable. Arrange a screen or projector, two outlets and a secure place for the Pi.
+
+{{< pagebreak >}}
+
+## Prepare the exhibition copy
+
+Work on your **studio computer** first. Make a folder called `Wall` in `Pictures`. Put only photographs cleared for the venue in it. For a private rehearsal of *Away*, use `L1001035.DNG` and `L1001082.DNG` from the sample card. For a gallery that should receive no originals, prepare approved delivery JPEGs and inspect their metadata before import.
+
+The following creates a separate, portable archive. Every file in it travels to the venue, including the input pictures and their metadata. A filter alone cannot protect the rest of a collection. Check for private details, such as locations or serial numbers. Arrange a wall credit if you will leave captions off.
+
+### Pack the player and pictures
+
+Start in the Phototek source directory with the environment from [the first session](#sec-first-roll) active. Use an empty destination. If `Gallery` already exists, put the previous edition aside before continuing. Replace the sample credit and licence with those for your work.
+
+```sh
+KIT="$HOME/Gallery"
+mkdir "$KIT"
+cp extensions/slideshow.py manual/raspberry-pi/play.sh "$KIT/"
+python3 phototek.py "$HOME/Pictures/Wall" "$KIT/show" \
+  --author "Alexandre Dulaunoy" --license "CC BY-SA 4.0"
+```
+
+For DNGs, render the JPEG cache here while you have the raw decoder. Skip this command for a JPEG-only show. The Pi will play JPEGs directly.
+
+```sh
+python3 phototek.py --jpeg-cache "$KIT/show" --jpeg-size 3840
+```
+
+### Sign off the order
+
+```sh
+python3 "$KIT/slideshow.py" "$KIT/show" --list \
+  > "$KIT/frames.txt"
+cat "$KIT/frames.txt"
+du -sh "$KIT"
+```
+
+Resolve any warnings. Check the names and order against your edit. In *Away*, the escalator comes before the hat. The player sorts by capture time. Exported JPEGs can lose their dates, so check the list again after any re-export. Preserve this list with the installation notes.
+
+Copy the entire `Gallery` folder to the USB drive and eject it. You should have `slideshow.py`, `play.sh`, `frames.txt` and a `show` directory together. Leave the studio archive at home.
+
+{{< pagebreak >}}
+
+## Set up Raspberry Pi OS
+
+1. **Prepare the card in the studio.** Use [Raspberry Pi Imager](https://www.raspberrypi.com/documentation/computers/getting-started.html#imager-install) with a spare microSD card. Writing the image erases that card. Select Raspberry Pi 5 and Raspberry Pi OS (64-bit) with the desktop. This recipe uses the Trixie desktop with labwc, the program that manages the windows. The Lite image lacks this desktop. Give the player a dedicated account and password. Leave remote access off.
+2. **Connect the screen.** With power off, fit the card, keyboard and mouse. Connect the Pi’s **HDMI0** port beside the USB-C power socket to the display. Switch the display on and select that input. Power the Pi, finish setup and connect to the internet temporarily. Open Terminal on the Pi’s desktop.
+
+### Install the slideshow dependencies on the Pi
+
+Run these commands on the Pi while it is online. Use the system Python so it can find the graphics libraries installed by APT.
+
+```sh
+sudo apt update
+sudo apt install python3 python3-gi gir1.2-gtk-3.0
+/usr/bin/python3 --version
+```
+
+- **Python 3.11 or later** reads the archive. The `--list` command needs only the standard library.
+- **PyGObject** (`python3-gi`) lets Python call the desktop libraries. **GTK 3** (`gir1.2-gtk-3.0`) supplies the window and display bindings. APT pulls in GDK, GdkPixbuf for JPEG decoding, GLib for timing and Pango for captions.
+- **A running graphical desktop** is required for `--list-monitors` and playback. Run both as the signed-in user, without `sudo`. If you see a missing `gi` or GTK error, check the packages above and use `/usr/bin/python3` outside a virtual environment.
+
+The copied player is self-contained apart from these dependencies. ExifTool, rawpy, Pillow, ReportLab and the Phototek importer can stay on the studio computer. Nothing needs to be installed with pip on the Pi.
+
+### Set up the desktop
+
+In **Preferences → Control Centre → System**, set **Boot** to **To desktop**. For unattended operation in a locked cabinet, turn on [Desktop Auto Login](https://www.raspberrypi.com/documentation/computers/configuration.html#auto-login) for the exhibition account. Leave console auto login off. Anyone with physical access could use the open session. If the equipment is accessible, leave auto login off and have staff sign in each morning.
+
+Under **Display**, turn off [Screen Blanking](https://www.raspberrypi.com/documentation/computers/configuration.html#screen-blanking). Check the screen’s own sleep timer too. Set a resolution the display supports, starting with 1920 × 1080. Choose an unscaled picture mode that preserves the whole frame. Disable motion smoothing, dynamic contrast, screen locking during playback and desktop notifications. Reboot and check that you reach the expected desktop.
+
+{{< pagebreak >}}
+
+## Rehearse and automate playback
+
+Use the file manager to copy `Gallery` from the USB drive directly into the exhibition user’s home folder. Open it and check that you see `play.sh`, with no second `Gallery` folder inside. Eject the USB drive and disconnect the network. All remaining commands run as this user in a terminal on the Pi.
+
+### Prove the loop before automating it
+
+```sh
+cd "$HOME/Gallery"
+/usr/bin/python3 slideshow.py --list-monitors
+/usr/bin/python3 slideshow.py show --list > "$HOME/wall-list.txt"
+diff -u frames.txt "$HOME/wall-list.txt"
+/usr/bin/python3 slideshow.py show \
+  --monitor primary --interval 8 --captions --once
+```
+
+Expect a line such as `0  screen  1920x1080  primary`, no output from `diff` and a captioned pass that exits. Even a projector counts as `primary` when it is the only connected screen. If you see “no graphical display available”, open Terminal on the Pi’s desktop. A successful list checks the selection. Watch the entire pass and check the terminal for skipped images to confirm each frame decodes.
+
+Run the included [launcher](https://github.com/adulau/phototek/blob/main/manual/raspberry-pi/play.sh) in the foreground.
+
+```sh
+sh "$HOME/Gallery/play.sh"
+```
+
+Now the pictures fill the available space without cropping. Captions are off. Both frames of *Away* should repeat in roughly sixteen seconds. Press **Q** to stop. To change the pace, edit `--interval 8` in `play.sh`. Add `--captions` to its Python command if needed. Keep `--once` out of the installation loop.
+
+### Start on login
+
+Use the [labwc desktop startup file](https://www.raspberrypi.com/tutorials/how-to-use-a-raspberry-pi-in-kiosk-mode/) so the player starts when the graphical session is available. Keep any lines already there.
+
+```sh
+mkdir -p "$HOME/.config/labwc"
+nano "$HOME/.config/labwc/autostart"
+```
+
+Append this line **once**, including the final ampersand.
+
+```sh
+sh "$HOME/Gallery/play.sh" >"$HOME/gallery.log" 2>&1 &
+```
+
+Save with **Ctrl+O**, **Enter**, then **Ctrl+X** to exit. Restart from the desktop menu. If automatic login is off, sign in. The first picture should appear without a terminal window.
+
+The launcher allows three starts, five seconds apart after failures. A normal **Q** or **Esc** stops it until the next login or manual start. The log in the home folder is replaced at each login. To retire the installation, remove just the line you added and restore the login and sleep settings.
+
+{{< pagebreak >}}
+
+## Leave this page with the attendant
+
+**Opening.** Turn on the screen first and select the marked HDMI input. Start the Pi and sign in if required. Check the first and last photographs against the frame list. Watch the return to the first. **Space** pauses or resumes. **C** toggles the caption. **Q** stops playback.
+
+**Restart.** With the player stopped, open Terminal on the desktop and run the following command. Leave the terminal open while the show plays.
+
+```sh
+sh "$HOME/Gallery/play.sh"
+```
+
+**Closing.** Press **Q**, then choose **Shutdown** from the desktop and wait for the Pi to shut down before removing power. Follow the projector’s cooling instructions. Avoid a mains timer that cuts power to a running computer.
+
+| Symptom | First action |
+|---|---|
+| No signal | Check the selected input and HDMI0. Start with the screen on. |
+| Desktop only | Read `gallery.log` in the home folder. Check the folder name and startup line. Run the restart command once. |
+| Stuck on a picture | Look for **Paused**. Press **C** and check whether there is only one frame. |
+| Screen goes dark | Check desktop blanking, screen lock and the display’s own eco timer. |
+| Wrong show | Stop playback. Check `Gallery/frames.txt` and call the artist before changing files. |
+
+**Before handover.** Run the installation offline for at least an hour and beyond any sleep timer. Test a clean shutdown and cold start. Check dark detail and bright edges under the room lights. Leave the keyboard with staff and keep the player ventilated and out of reach.
+
+**Changing the work.** Test a complete replacement folder first. Stop the player, rename the existing `Gallery` to `Gallery-old` and put the new `Gallery` in its place. Repeat the one-pass test and reboot. Keep the old folder until sign-off so you can switch back. Never merge two editions.
+
+```{=typst}
+#worksheet(("Room / HDMI input", "First / last frame", "Interval / loop time", "Artist / venue contact"))
+```
