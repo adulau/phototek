@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from extensions import slideshow
+from tests.test_jpeg import JPEG
 
 
 class SlideshowTests(unittest.TestCase):
@@ -106,6 +107,68 @@ class SlideshowTests(unittest.TestCase):
         first, second = self.select()
         self.assertEqual(first.path, self.root / "2025/01/01/0000000000000000_a.JpEg")
         self.assertEqual(second.path, self.root / "previews" / f"{2:064x}.jpg")
+
+    def test_one_slide_uses_largest_version_and_its_orientation(self):
+        digest = f"{1:064x}"
+        cache = self.root / "jpeg-cache" / f"{digest}.jpg"
+        cache.parent.mkdir()
+        cache.write_bytes(JPEG)
+        self.photo(1, "A.DNG", author="Alice", tags={
+            "File:FileType": "DNG", "IFD0:Model": "Leica", "IFD0:Orientation": 6,
+        }, jpeg_cache={"path": f"jpeg-cache/{digest}.jpg", "bytes": len(JPEG),
+                       "width": 12, "height": 8})
+        embedded = self.root / "previews" / f"{digest}.jpg"
+        embedded.write_bytes(JPEG)
+        self.photo(2, "a.JpEg", preview=False, tags={
+            "File:FileType": "JPEG", "IFD0:Model": "LEICA", "IFD0:Orientation": 3,
+            "File:ImageWidth": 4000, "File:ImageHeight": 3000,
+        })
+        slide, = self.select()
+        self.assertEqual((slide.filename, slide.credit), ("A.DNG", "Alice"))
+        self.assertEqual((slide.path.name, slide.orientation), ("0000000000000000_a.JpEg", 3))
+        self.assertEqual((slide.fallback.path, slide.fallback.orientation), (cache, 1))
+        self.assertEqual((slide.fallback.fallback.path, slide.fallback.fallback.orientation), (embedded, 6))
+
+    def test_imported_cache_joins_its_dng_before_limit_and_shuffle(self):
+        raw = self.photo(1, "A.DNG")
+        self.photo(2, raw.stem + ".jpg", "2026-03-04T12:00:00", preview=False,
+                   tags={"File:FileType": "JPEG", "File:ImageWidth": 3840, "File:ImageHeight": 2567})
+        self.photo(3, "B.DNG", "2026-04-04T12:00:00")
+        first, second = self.select("--limit", "2")
+        self.assertEqual([first.filename, second.filename], ["A.DNG", "B.DNG"])
+        self.assertTrue(first.path.name.endswith(raw.stem + ".jpg"))
+        self.assertEqual(len(self.select("--shuffle")), 2)
+        self.assertEqual([s.filename for s in self.select("--from", "2026-01-01")], ["B.DNG"])
+        self.assertEqual(self.select("--to", "2025-01-01")[0].path, first.path)
+
+    def test_preview_resolution_comes_from_jpeg_header_not_sensor(self):
+        raw = self.photo(1, "A.DNG", tags={"File:FileType": "DNG",
+                                          "File:ImageWidth": 6000, "File:ImageHeight": 4000})
+        preview = self.root / "previews" / f"{raw.stem}.jpg"
+        preview.write_bytes(JPEG)  # 12 x 8
+        self.photo(2, "A.JPG", tags={"File:FileType": "JPEG", "File:ImageWidth": 10, "File:ImageHeight": 8})
+        slide, = self.select()
+        self.assertEqual(slide.path, preview)
+        preview.write_bytes(JPEG[:10])
+        slide, = self.select()
+        self.assertEqual(slide.path, self.root / "previews" / f"{2:064x}.jpg")
+
+    def test_camera_jpeg_can_supply_the_only_image_for_a_dng(self):
+        self.photo(1, "0000000000000000_A.DNG", preview=False)
+        self.photo(2, "A.JPG", preview=False)
+        slide, = self.select()
+        self.assertEqual(slide.filename, "0000000000000000_A.DNG")
+        self.assertEqual(slide.path.name, "0000000000000000_A.JPG")
+
+    def test_unrelated_files_with_the_same_number_stay_separate(self):
+        def camera(model, serial):
+            return {"IFD0:Model": model, "ExifIFD:SerialNumber": serial}
+
+        self.photo(1, "A.DNG", tags=camera("M11", "123"))
+        self.photo(2, "A.JPG", tags=camera("M11", "456"))
+        self.photo(3, "A.JPG", tags=camera("M10", "123"))
+        self.photo(4, "A.JPG", "2025-01-01T10:00:01", tags=camera("M11", "123"))
+        self.assertEqual(len(self.select()), 4)
 
     def test_bad_records_and_outside_paths_are_skipped(self):
         self.photo(1, "good.DNG")

@@ -7,7 +7,9 @@ import json
 import random
 import re
 import stat
+import struct
 import sys
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -23,6 +25,76 @@ class Slide:
     credit: str
     orientation: int
     fallback: "Slide | None" = None
+
+
+def jpeg_pixels(path):
+    """Read the JPEG frame dimensions without decoding pixels or loading EXIF."""
+    try:
+        with path.open("rb") as stream:
+            if stream.read(2) != b"\xff\xd8":
+                return 0
+            while stream.read(1) == b"\xff":
+                marker = stream.read(1)
+                while marker == b"\xff":
+                    marker = stream.read(1)
+                if marker in (b"\xd9", b"\xda"):  # End of image or start of scan.
+                    break
+                size = int.from_bytes(stream.read(2), "big")
+                if size < 2:
+                    break
+                if marker in (b"\xc0", b"\xc1", b"\xc2", b"\xc3") and size >= 8:
+                    height, width = struct.unpack(">xHH", stream.read(5))
+                    return width * height
+                stream.seek(size - 2, 1)
+    except (OSError, struct.error):
+        pass
+    return 0
+
+
+@dataclass(frozen=True)
+class Image:
+    path: Path
+    orientation: int
+    width: int = 0
+    height: int = 0
+
+    def pixels(self):
+        if all(isinstance(n, int) and n > 0 for n in (self.width, self.height)):
+            return self.width * self.height
+        # A DNG's image dimensions describe the sensor, not its embedded JPEG.
+        return jpeg_pixels(self.path)
+
+
+@dataclass
+class Photo:
+    digest: str
+    taken: datetime
+    filename: str
+    camera: str
+    serial: str
+    lens: str
+    credit: str
+    matches: bool
+    images: list[Image]
+
+    @property
+    def stem(self):
+        # Older archives can retain the Phototek prefix in the display name.
+        return Path(self.filename).stem.casefold().removeprefix(self.digest[:16] + "_")
+
+    @property
+    def capture(self):
+        return self.stem, self.taken, self.camera.casefold()
+
+    def slide(self):
+        if len(self.images) > 1:
+            self.images.sort(key=Image.pixels, reverse=True)
+        # Preserve the original caption even if playback has to try another file.
+        slide = None
+        for image in reversed(self.images):
+            slide = Slide(image.path, self.taken, self.filename, self.camera, self.lens,
+                          self.credit, image.orientation, fallback=slide)
+        return slide
 
 
 def display_tags(tags):
@@ -46,7 +118,7 @@ def archive_path(root, relative):
     return resolved
 
 
-def read_slide(root, sidecar, args):
+def read_photo(root, sidecar, args):
     photo = json.loads(sidecar.read_bytes())
     digest = sidecar.stem
     if (photo["sha256"] != digest or not isinstance(photo["tags"], dict)
@@ -55,26 +127,32 @@ def read_slide(root, sidecar, args):
             or not isinstance(photo.get("license", ""), str)):
         raise ValueError("invalid metadata")
     taken = datetime.fromisoformat(photo["taken_at"])
-    if not args.start <= taken.date() <= args.end:
-        return None
-    if any(photo["custom"].get(key) != value for key, value in args.meta):
-        return None
     tags = display_tags(photo["tags"])
     camera = tags.get("IFD0:Model") or tags.get("IFD0:Make", "")
     lens = tags.get("ExifIFD:LensModel") or tags.get("Composite:LensID") or tags.get("ExifIFD:LensInfo", "")
     author = photo.get("author", "")
-    for query, value in ((args.camera, camera), (args.lens, lens), (args.author, author)):
-        if query.casefold() not in value.casefold():
-            return None
-
+    queries = ((args.camera, camera), (args.lens, lens), (args.author, author))
+    matches = (args.start <= taken.date() <= args.end
+               and all(photo["custom"].get(key) == value for key, value in args.meta)
+               and all(query.casefold() in value.casefold() for query, value in queries))
+    serial = (tags.get("ExifIFD:SerialNumber") or tags.get("IFD0:CameraSerialNumber")
+              or tags.get("ExifIFD:BodySerialNumber", ""))
     credit = " · ".join(filter(None, (author, photo.get("license"))))
-    details = (taken, photo["filename"], camera, lens, credit)
+    result = Photo(digest, taken, photo["filename"], camera, serial, lens, credit, matches, [])
+    # A reimported cache can have a different date and no camera tags.
+    jpeg = Path(result.filename).suffix.lower() in (".jpg", ".jpeg")
+    if not matches and not (jpeg and re.fullmatch(r"[a-f0-9]{64}", result.stem)):
+        return result
+
     image = archive_path(root, f"previews/{digest}.jpg")
-    if not image.is_file() and tags.get("File:FileType") == "JPEG":
+    if not image.is_file() and jpeg:
         image = archive_path(root, photo["original"])
         if image.suffix.lower() not in (".jpg", ".jpeg") or not image.is_file():
             raise ValueError("missing JPEG original")
-    preview = Slide(image, *details, int(tags.get("IFD0:Orientation", 1))) if image.is_file() else None
+    if image.is_file():
+        dimensions = photo["tags"] if jpeg else {}
+        result.images.append(Image(image, int(tags.get("IFD0:Orientation", 1)),
+                                   dimensions.get("File:ImageWidth", 0), dimensions.get("File:ImageHeight", 0)))
     cache = photo.get("jpeg_cache")
     relative = f"jpeg-cache/{digest}.jpg"
     if isinstance(cache, dict) and cache.get("path") == relative:
@@ -87,10 +165,34 @@ def read_slide(root, sidecar, args):
             if (not path.parent.is_symlink() and stat.S_ISREG(info.st_mode)
                     and info.st_size and info.st_size == cache.get("bytes")):
                 # The renderer already applied the original's orientation.
-                return Slide(path, *details, 1, fallback=preview)
-    if not preview:
-        raise ValueError("no cached or embedded JPEG preview")
-    return preview
+                result.images.insert(0, Image(path, 1, cache.get("width", 0), cache.get("height", 0)))
+    return result
+
+
+def group_photos(photos):
+    """Join camera pairs and reimported previews before ordering or limiting."""
+    raws = {p.digest: p for p in photos if p.filename.lower().endswith(".dng")}
+    captures = defaultdict(list)
+    for raw in raws.values():
+        if raw.matches:
+            captures[raw.capture].append(raw)
+
+    for photo in photos:
+        if photo.digest in raws:
+            continue
+        if owner := raws.get(photo.stem):
+            # A cache follows the original's filters, including its capture date.
+            owner.images.extend(photo.images)
+            continue
+        if not photo.matches:
+            continue
+        partners = [raw for raw in captures.get(photo.capture, ())
+                    if not raw.serial or not photo.serial or raw.serial == photo.serial]
+        if len(partners) == 1:
+            partners[0].images.extend(photo.images)
+        else:
+            yield photo
+    yield from (raw for raw in raws.values() if raw.matches)
 
 
 def select_slides(args):
@@ -98,24 +200,27 @@ def select_slides(args):
     metadata = archive_path(root, "metadata")
     if not metadata.is_dir():
         raise ValueError(f"no Phototek metadata directory in {root}")
-    slides = []
+    photos = []
     for sidecar in metadata.glob("*.json"):
         if not re.fullmatch(r"[a-f0-9]{64}", sidecar.stem) or sidecar.is_symlink() or not sidecar.is_file():
             continue
         try:
-            slide = read_slide(root, sidecar, args)
+            photos.append(read_photo(root, sidecar, args))
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             print(f"Skipping {sidecar.name}: {error}", file=sys.stderr)
-            continue
-        if slide:
-            slides.append(slide)
-    if not slides:
+    selection = []
+    for photo in group_photos(photos):
+        if photo.images:
+            selection.append(photo)
+        else:
+            print(f"Skipping {photo.filename}: no cached or embedded JPEG preview", file=sys.stderr)
+    if not selection:
         raise ValueError("no displayable photos matched")
     if args.shuffle:
-        random.shuffle(slides)
+        random.shuffle(selection)
     else:
-        slides.sort(key=lambda s: (s.taken.isoformat(), s.filename, s.path))
-    return slides[:args.limit]
+        selection.sort(key=lambda p: (p.taken.isoformat(), p.filename, p.digest))
+    return [photo.slide() for photo in selection[:args.limit]]
 
 
 def monitor_index(choice, count, primary):
