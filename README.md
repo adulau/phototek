@@ -67,6 +67,11 @@ and timestamps, along with the archived original, JSON sidecar and preview
 when present. Missing originals and previews are retried. You can still add
 missing credits with `--author` and `--license`.
 
+If an import failed with `[minor] Bad MakerNotes offset for UnknownBlock`,
+the verified JPEG may already be in the archive. Run the same import command
+again after updating Phototek. It checks the existing copy, finishes the
+metadata and preview, and records the completed import. No `--force` is needed.
+
 The first import after an upgrade or after deleting the cache verifies existing
 files once to record progress. A new mount path or a change in file identity
 can also trigger verification. Identical photographs stay deduplicated.
@@ -270,7 +275,9 @@ for additional lens details, including manufacturer and lens specifications.
   DNGs without an embedded JPEG still have a card and an original link.
 - For JPEGs, the sheet loads the full-resolution archive file as you scroll.
   If you add missing credits, Phototek writes a separate full-resolution JPEG
-  under `previews/` with the added metadata and no image recompression.
+  under `previews/` with the added metadata and no image recompression. ExifTool
+  can omit malformed camera metadata marked as minor from this copy. The card
+  and archived original keep all their original bytes.
 - `metadata/cache.sqlite3` indexes the records for the whole archive. Each
   import refreshes `index.html`, including previous cards. Failed imports are
   reported on stderr and give a nonzero exit status. Check the results and
