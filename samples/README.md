@@ -11,8 +11,9 @@ JPEG that Phototek renders from the Leica M Monochrom (Typ 246) DNG.
 - Leica ([light](leica-light.png) and [dark](leica-dark.png))
 - Magnum ([light](magnum-light.png) and [dark](magnum-dark.png))
 
-Other screenshots show the [full-screen viewer](viewer.png),
-[metadata view](metadata.png), [archive statistics](breakdown.png) and
+Other screenshots show the [full-screen viewer](viewer.png), the metadata
+table [on a card](metadata.png) and [in full screen](viewer-metadata.png),
+[archive statistics](breakdown.png) and
 [Linux slideshow](slideshow.png).
 To demonstrate both download links in the viewer, we also imported a
 full-resolution JPEG rendered from the Typ 246 DNG as `L1000228.JPG`,

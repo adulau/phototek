@@ -142,6 +142,10 @@
   <button id="closeViewer" autofocus aria-label="Close viewer" title="Close (Esc)">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19"/></svg>
   </button>
+  <button id="viewerMetadata" aria-haspopup="dialog" aria-controls="metadata">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 11v5m0-9v.1"/></svg>
+    Metadata
+  </button>
   <button id="previous" aria-label="Previous photo" aria-keyshortcuts="ArrowLeft" title="Previous (←)">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4L7 12L15 20"/></svg>
   </button>
@@ -191,14 +195,17 @@
     });
   }
 
-  // Build the full-text index only on the first search. Templates are inert,
-  // so indexing an older month does not request its photographs.
+  // Inert cards let search and the viewer read another page without loading its images.
+  async function pageCards(page) {
+    const template = document.createElement("template");
+    template.innerHTML = await loadPage(page);
+    return template.content.children;
+  }
+
   async function indexText() {
     for (const page of pages) {
       if (page.text) continue;
-      const template = document.createElement("template");
-      template.innerHTML = await loadPage(page);
-      page.text = Array.from(template.content.children, card => card.textContent.toLowerCase());
+      page.text = Array.from(await pageCards(page), card => card.textContent.toLowerCase());
     }
   }
 
@@ -374,6 +381,7 @@
   breakdown.querySelector("[autofocus]").onclick = () => breakdown.close();
 
   const viewer = document.getElementById("viewer");
+  const dialog = document.getElementById("metadata");
   const image = viewer.querySelector("img");
   const downloads = document.getElementById("downloads");
   const previewError = document.getElementById("previewError");
@@ -456,7 +464,7 @@
   previous.onclick = () => viewPhoto(index - 1);
   next.onclick = () => viewPhoto(index + 1);
   document.addEventListener("keydown", event => {
-    if (!viewer.open || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (!viewer.open || dialog.open || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       viewPhoto(index + (event.key === "ArrowLeft" ? -1 : 1));
@@ -467,13 +475,13 @@
     if (ownsFullscreen && !document.fullscreenElement) viewer.close();
   });
   viewer.onclose = () => {
+    if (dialog.open) dialog.close();
     if (ownsFullscreen && document.fullscreenElement) document.exitFullscreen();
     ownsFullscreen = false;
     photos = [];
     image.removeAttribute("src");
   };
 
-  const dialog = document.getElementById("metadata");
   const table = dialog.querySelector("table");
   const find = dialog.querySelector("input");
   const noFields = document.getElementById("noFields");
@@ -520,15 +528,11 @@
     }
   }
 
-  main.addEventListener("click", event => {
-    if (!event.target.matches(".metadata")) return;
-    const card = event.target.closest("article");
-    const entry = current.entries[Array.from(main.children).indexOf(card)];
+  function fillMetadata(card, entry) {
     const [photo, ...companions] = JSON.parse(card.querySelector("script").textContent);
-    dialog.querySelector("h2").textContent = photo.filename;
-    find.value = "";
-    noFields.hidden = true;
-    table.querySelectorAll("tbody").forEach(body => body.remove());
+    if (photo.original !== decodeURIComponent(entry.downloads[0].href)) {
+      throw new Error("Mismatched metadata");
+    }
     addSection("Photograph", [
       ["Taken", photo.taken_at.replace("T", " ")], ["Camera", entry.camera],
       ["Lens", entry.lens], ["Exposure", card.querySelector(".settings").textContent],
@@ -563,9 +567,44 @@
         addSection(companions.length ? record.filename + " · " + group : group, rows);
       }
     }
+  }
+
+  let metadataRequest = 0;
+  async function openMetadata(page, i) {
+    const request = ++metadataRequest;
+    const entry = page.entries[i];
+    dialog.querySelector("h2").textContent = entry.filename;
+    table.querySelectorAll("tbody").forEach(body => body.remove());
+    find.value = "";
+    find.hidden = true;
+    noFields.textContent = "Loading metadata…";
+    noFields.hidden = false;
     dialog.showModal();
     dialog.scrollTop = 0;
+    try {
+      const cards = page === current ? main.children : await pageCards(page);
+      // The viewer may have opened a different photo while the page was loading.
+      if (!dialog.open || request !== metadataRequest) return;
+      fillMetadata(cards[i], entry);
+      find.hidden = false;
+      noFields.hidden = true;
+      noFields.textContent = "No matching fields.";
+    } catch {
+      if (request === metadataRequest) {
+        noFields.textContent = "Cannot load metadata for this photo. Rebuild the contact sheet.";
+      }
+    }
+  }
+
+  main.addEventListener("click", event => {
+    if (!event.target.matches(".metadata")) return;
+    openMetadata(current, Array.from(main.children).indexOf(event.target.closest("article")));
   });
+  document.getElementById("viewerMetadata").onclick = () => {
+    const entry = photos[index];
+    const page = pages.find(page => page.entries.includes(entry));
+    openMetadata(page, page.entries.indexOf(entry));
+  };
 </script>
 </body>
 </html>
