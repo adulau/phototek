@@ -34,6 +34,25 @@ Open `~/Pictures/Phototek/index.html` in a browser. Click a photo to open the
 **Metadata** for the full record. The sheet uses relative links and needs no
 server. You can move the archive as a unit.
 
+### Follow import progress
+
+In a terminal, Phototek checks for unchanged files first, then shows a live
+progress bar on standard error. It uses only the Python standard library.
+
+```text
+[############------------]  50% 120 processed 380 skipped 500 remaining ETA 00:25:00
+```
+
+The percentage includes skipped files and failed attempts. Failures also
+appear as a separate count. The ETA starts after the first successful import
+and uses the average time per processed photo, excluding the initial scan.
+Phototek reports contact sheet generation separately.
+
+Use `--no-progress` to process files as they are discovered and print each
+imported path. The default when standard error is redirected is the same.
+Use `--progress` to include periodic updates in a log. Redirecting standard
+output preserves the file list and final summary.
+
 ### Resume an import
 
 Run the same import command again after an interruption or when you add photos
