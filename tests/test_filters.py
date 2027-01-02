@@ -253,6 +253,37 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
         self.assertEqual(card.locator("h2").inner_text(), "2.jpg")
 
+    def test_leica_keeps_the_red_dot_in_system_and_fixed_modes(self):
+        make_sheet(self.root)
+        phototek.archive(None, self.root, {}, theme="leica")
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.emulate_media(color_scheme="light")
+        self.open_sheet()
+        mode = page.get_by_role("combobox", name="Mode")
+        self.assertEqual(page.get_by_role("combobox", name="Theme").input_value(), "leica")
+        self.assertEqual(mode.input_value(), "system")
+
+        def appearance():
+            return page.evaluate("""() => {
+                const body = getComputedStyle(document.body);
+                const dot = getComputedStyle(document.querySelector("header"), "::before");
+                return [body.colorScheme, body.backgroundColor, dot.backgroundColor];
+            }""")
+
+        light = appearance()
+        self.assertEqual(light, ["light", "rgb(255, 255, 255)", "rgb(230, 0, 18)"])
+        page.emulate_media(color_scheme="dark")
+        dark = appearance()
+        self.assertEqual(dark, ["dark", "rgb(10, 10, 10)", light[2]])
+        mode.select_option("light")
+        self.assertEqual(appearance(), light)
+        page.emulate_media(color_scheme="light")
+        mode.select_option("dark")
+        self.assertEqual(appearance(), dark)
+        self.assertEqual(page.locator("article img").first.evaluate("img => getComputedStyle(img).filter"), "none")
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+
     def test_legacy_theme_choices_migrate_to_two_menus(self):
         make_sheet(self.root)
         self.open_sheet()

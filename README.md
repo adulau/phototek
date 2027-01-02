@@ -46,6 +46,12 @@ local storage is available.
 | --- | --- | --- |
 | Classic | [Original contact sheet](samples/contact-sheet.png) | [Dark contact sheet](samples/dark.png) |
 | Fondation | [Pastel exhibition cards](samples/fondation-light.png) | [Dark exhibition cards](samples/fondation-dark.png) |
+| Leica | [Black on white](samples/leica-light.png) | [White on black](samples/leica-dark.png) |
+
+Inspired by [Leica Camera](https://leica-camera.com/en-int), the [Leica theme](themes/leica.css)
+pairs a red dot with black-and-white controls. Photos keep their original colours.
+Use `--theme leica` to follow the operating system or choose **Light** or **Dark**
+from the **Mode** menu.
 
 Use `--theme` and `--mode` on import or rebuild to set defaults for readers
 without saved preferences. To open an existing archive in Fondation with a

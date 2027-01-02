@@ -4,8 +4,9 @@
 The [three sample photographs](https://foo.be/phototek/sample/) are © Alexandre Dulaunoy
 and licensed under [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
 The screenshots show resized previews in Classic ([light](contact-sheet.png)
-and [dark](dark.png)) and Fondation ([light](fondation-light.png) and
-[dark](fondation-dark.png)), as well as the [full-screen viewer](viewer.png),
+and [dark](dark.png)), Fondation ([light](fondation-light.png) and
+[dark](fondation-dark.png)) and Leica ([light](leica-light.png) and
+[dark](leica-dark.png)), as well as the [full-screen viewer](viewer.png),
 [metadata view](metadata.png) and [archive statistics](breakdown.png).
 
 From the repository root, download the samples into a separate directory.
