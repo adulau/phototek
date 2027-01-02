@@ -19,8 +19,10 @@
   const theme = document.getElementById("theme");
   const themeKey = "phototek.theme:" + location.pathname;
   function applyTheme() {
+    const choice = theme.selectedOptions[0];
+    const active = choice.dataset.theme || choice.value;
     for (const style of document.querySelectorAll("style[data-theme]")) {
-      style.media = style.dataset.theme === theme.value ? "all" : "not all";
+      style.media = style.dataset.theme === active ? (choice.dataset.media || "all") : "not all";
     }
   }
   try {

@@ -182,6 +182,53 @@ class BrowserTests(unittest.TestCase):
         picker.select_option("classic")
         self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "light")
 
+    def test_system_theme_tracks_live_changes_and_remembers_the_mode(self):
+        page = self.page
+        make_sheet(self.root)
+        self.open_sheet()
+        picker = page.get_by_role("combobox", name="Theme")
+
+        def appearance():
+            return page.evaluate("""() => {
+                const style = getComputedStyle(document.body);
+                return [style.colorScheme, style.backgroundColor, style.color];
+            }""")
+
+        page.emulate_media(color_scheme="dark")
+        classic = appearance()
+        self.assertEqual(classic[0], "light")
+        picker.select_option("dark")
+        page.emulate_media(color_scheme="light")
+        dark = appearance()
+        self.assertEqual(dark[0], "dark")
+        picker.select_option("system")
+        self.assertEqual(appearance(), classic)
+        page.get_by_role("combobox", name="Camera").select_option("A & B")
+        page.emulate_media(color_scheme="dark")
+        self.assertEqual(appearance(), dark)
+        self.assertEqual(page.locator("#count").inner_text(), "2 / 4")
+        page.reload()
+        self.assertEqual(picker.input_value(), "system")
+        self.assertEqual(appearance(), dark)
+        page.emulate_media(color_scheme="light")
+        self.assertEqual(appearance(), classic)
+
+    def test_fondation_cards_adapt_and_keep_filtered_photos_hidden(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.emulate_media(color_scheme="light")
+        page.set_content(make_sheet(self.root))
+        page.get_by_role("combobox", name="Theme").select_option("fondation")
+        page.get_by_role("combobox", name="Camera").select_option("C")
+        card = page.locator("article:visible")
+        light = card.evaluate("el => getComputedStyle(el).backgroundColor")
+        self.assertEqual(card.locator("h2").inner_text(), "2.jpg")
+        page.emulate_media(color_scheme="dark")
+        self.assertNotEqual(card.evaluate("el => getComputedStyle(el).backgroundColor"), light)
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).colorScheme"), "dark")
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.assertEqual(card.locator("h2").inner_text(), "2.jpg")
+
     def test_custom_theme_is_embedded_and_switches_without_storage(self):
         make_sheet(self.root)
         with tempfile.TemporaryDirectory() as temp:
