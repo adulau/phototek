@@ -405,6 +405,11 @@ python3 extensions pdf ~/Pictures/Phototek ~/Pictures/proofs.pdf \
     --format A4 --per-page 12 --style raw
 ```
 
+For [cyanotype negatives](extensions/README.md#cyanotype-negatives), add
+`--cyanotype` to estimate the strength for each photo. To apply a value from
+the [printable step test](samples/cyanotype-steps.pdf) across the whole sheet,
+use `--cyanotype --cyanotype-strength 1.4` with your chosen value.
+
 ## Tests
 
 The [Tests workflow](https://github.com/adulau/phototek/actions/workflows/tests.yml)

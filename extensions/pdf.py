@@ -41,7 +41,12 @@ def parse_args(argv=None):
     parser.add_argument("--style", "--template", choices=("grid", "rotated", "raw"), default="grid",
                         help="labelled grid, tilted prints or a text-free black sheet")
     parser.add_argument("--no-crop", action="store_true", help="fit whole photographs in the raw template")
-    parser.add_argument("--negative", action="store_true", help="invert photo colours, keeping the labels readable")
+    negatives = parser.add_mutually_exclusive_group()
+    negatives.add_argument("--negative", action="store_true", help="invert photo colours, keeping the labels readable")
+    negatives.add_argument("--cyanotype", action="store_true",
+                           help="make grayscale negatives with automatic strength per photo")
+    parser.add_argument("--cyanotype-strength", type=float, metavar="FACTOR",
+                        help="use a fixed strength with --cyanotype (1 to 3, higher is darker)")
     parser.add_argument("--title", default="Contact sheet", help="heading printed on each page")
     parser.add_argument("--from", dest="start", type=date.fromisoformat, default=date.min, metavar="YYYY-MM-DD")
     parser.add_argument("--to", dest="end", type=date.fromisoformat, default=date.max, metavar="YYYY-MM-DD")
@@ -60,6 +65,11 @@ def parse_args(argv=None):
         parser.error("--from must be on or before --to")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.cyanotype_strength is not None:
+        if not args.cyanotype:
+            parser.error("--cyanotype-strength requires --cyanotype")
+        if not 1 <= args.cyanotype_strength <= 3:
+            parser.error("--cyanotype-strength must be between 1 and 3")
     default = PAPER[args.format][2]
     if args.per_page is not None and not 1 <= args.per_page <= 4 * default:
         parser.error(f"--per-page must be between 1 and {4 * default} for {args.format}")
@@ -234,6 +244,26 @@ def load_image(photo, width, height, negative, crop=False):
     return None
 
 
+def cyanotype_negative(image, strength=None):
+    """Darken a grayscale negative while keeping pure black and white fixed."""
+    gray = image.convert("L")
+
+    def curve(exponent):
+        return [round(255 * ((255 - level) / 255) ** exponent) for level in range(256)]
+
+    if strength is None:
+        # Brightest four input levels already invert to 0–3. Allow at most
+        # another 2% of the printed pixels to enter that near-black range.
+        histogram = gray.histogram()
+        limit = sum(histogram[-4:]) + sum(histogram) // 50
+        for percent in range(180, 100, -5):
+            table = curve(percent / 100)
+            if sum(count for level, count in zip(table, histogram) if level <= 3) <= limit:
+                return gray.point(table), percent / 100
+        strength = 1.0
+    return gray.point(curve(strength)), strength
+
+
 @dataclass(frozen=True)
 class Layout:
     size: tuple[float, float]
@@ -311,7 +341,10 @@ def draw_page(pdf, args, size, credit):
     label(pdf, MARGIN + 16, y, "Phototek", 100, 19, font="Helvetica-Bold")
     label(pdf, MARGIN + 112, y, args.title, right - MARGIN - 205, 15, MUTED)
     pdf.setFont("Helvetica-Bold", 9)
-    pdf.drawRightString(right, y + 1, args.format + "   /   " + ("NEGATIVE" if args.negative else "POSITIVE"))
+    mode = "NEGATIVE" if args.negative else "POSITIVE"
+    if args.cyanotype:
+        mode = "CYANOTYPE"
+    pdf.drawRightString(right, y + 1, args.format + "   /   " + mode)
     pdf.setStrokeColor(INK)
     pdf.setLineWidth(0.7)
     pdf.line(MARGIN, height - 21 * MM, right, height - 21 * MM)
@@ -322,13 +355,16 @@ def draw_page(pdf, args, size, credit):
     pdf.drawRightString(right, 10 * MM, f"PAGE   {pdf.getPageNumber():02d}")
 
 
-def draw_image(pdf, image, width, height, offset=0):
+def pdf_image(image, *, lossless):
     from reportlab.lib.utils import ImageReader
 
+    if lossless:
+        # JPEG compression can change the gray levels chosen for the negative.
+        return ImageReader(image)
     # Re-encode just the print-sized pixels, without embedding the original EXIF.
     data = io.BytesIO()
     image.save(data, format="JPEG", quality=93, subsampling=0)
-    pdf.drawImage(ImageReader(data), -width / 2, offset - height / 2, width, height)
+    return ImageReader(data)
 
 
 def draw_print(pdf, photo, image, number, width, height, show_credit, rotated):
@@ -343,8 +379,9 @@ def draw_print(pdf, photo, image, number, width, height, show_credit, rotated):
     mat = 2 * MM if rotated else 0
     text_size = min(9, max(6, width / 18))
     caption = text_size * (3.6 if show_credit else 2.2)
-    scale = min((width - 2 * mat) / image.width, (height - 2 * mat - caption) / image.height)
-    w, h = image.width * scale, image.height * scale
+    iw, ih = image.getSize()
+    scale = min((width - 2 * mat) / iw, (height - 2 * mat - caption) / ih)
+    w, h = iw * scale, ih * scale
     # A narrow portrait still needs enough space for its label.
     label_width = max(w, min(32 * MM, width - 2 * mat))
     if rotated:
@@ -354,7 +391,7 @@ def draw_print(pdf, photo, image, number, width, height, show_credit, rotated):
         pdf.setFillColor("#ffffff")
         pdf.rect(*rect, fill=1, stroke=1)
 
-    draw_image(pdf, image, w, h, caption / 2)
+    pdf.drawImage(image, -w / 2, (caption - h) / 2, w, h)
     y = (caption - h) / 2 - 1.6 * text_size
     index = f"{number:02d}"
     prefix = pdf.stringWidth(index, "Helvetica-Bold", text_size) + 5
@@ -388,6 +425,11 @@ def render(args, photos, destination):
         if image is None:
             print(f"Skipping {photo.filename}: cannot decode JPEG", file=sys.stderr)
             continue
+        if args.cyanotype:
+            image, strength = cyanotype_negative(image, args.cyanotype_strength)
+            if args.cyanotype_strength is None:
+                print(f"{photo.filename}: cyanotype strength {strength:.2f}", file=sys.stderr)
+        image = pdf_image(image, lossless=args.cyanotype)
         slot = count % sheet.per_page
         if slot == 0:
             if count:
@@ -396,11 +438,8 @@ def render(args, photos, destination):
         pdf.saveState()
         pdf.translate(*sheet.centre(slot))
         if raw:
-            if args.no_crop:
-                scale = min(sheet.width / image.width, sheet.height / image.height)
-                draw_image(pdf, image, image.width * scale, image.height * scale)
-            else:
-                draw_image(pdf, image, sheet.width, sheet.height)
+            pdf.drawImage(image, -sheet.width / 2, -sheet.height / 2, sheet.width, sheet.height,
+                          preserveAspectRatio=args.no_crop)
         else:
             draw_print(pdf, photo, image, count + 1, sheet.width, sheet.height, not common, args.style == "rotated")
         pdf.restoreState()
