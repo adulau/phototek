@@ -412,6 +412,14 @@ To use one strength for the whole sheet, add `--cyanotype-strength 1.4`
 with your chosen value from the [printable step test](samples/cyanotype-steps.pdf)
 or its [mirrored version](samples/cyanotype-steps-mirrored.pdf).
 
+To [compare six strengths on the same photo](extensions/README.md#compare-strengths-on-one-photo),
+choose a filename from `python3 extensions pdf ~/Pictures/Phototek --list`.
+
+```sh
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/strengths.pdf \
+    --cyanotype-test --photo L1000228.DNG --mirror
+```
+
 ## Tests
 
 The [Tests workflow](https://github.com/adulau/phototek/actions/workflows/tests.yml)

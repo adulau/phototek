@@ -32,6 +32,12 @@ contact printing with printer mirroring off.
 To regenerate both test sheets, install Pillow and ReportLab and run
 `python3 -m samples.cyanotype_steps` from the repository root.
 
+The [single-photo strength test](cyanotype-photo-test.png) repeats Alexandre
+Dulaunoy's Typ 246 photograph at six negative strengths. To recreate it,
+run `python3 extensions pdf ~/Pictures/Phototek-sample strengths.pdf --cyanotype-test --photo L1000228.DNG`.
+See [how to choose a strength](../extensions/README.md#compare-strengths-on-one-photo)
+for a mirrored test and a finer comparison.
+
 The [GitHub Actions workflow](../.github/workflows/tests.yml) caches the DNGs
 outside the checkout and verifies them against [SHA256SUMS](SHA256SUMS)
 on every run.

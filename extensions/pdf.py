@@ -22,6 +22,7 @@ MM = 72 / 25.4
 MARGIN = 10 * MM
 TOP = 26 * MM
 BOTTOM = 19 * MM
+DEFAULT_TEST_STRENGTHS = (1.0, 1.2, 1.4, 1.6, 1.8, 2.0)
 
 
 def field(text):
@@ -29,6 +30,18 @@ def field(text):
     if not sep or not key:
         raise argparse.ArgumentTypeError("expected KEY=VALUE")
     return key, value
+
+
+def strengths(text):
+    try:
+        values = tuple(float(part) for part in text.split(","))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("expected comma-separated strengths") from error
+    if len(values) < 2 or len(set(values)) != len(values):
+        raise argparse.ArgumentTypeError("provide at least two strengths without duplicates")
+    if not all(1 <= value <= 3 and value == round(value, 2) for value in values):
+        raise argparse.ArgumentTypeError("strengths must be between 1 and 3 with up to two decimal places")
+    return values
 
 
 def parse_args(argv=None):
@@ -47,9 +60,14 @@ def parse_args(argv=None):
                            help="make grayscale negatives with automatic strength per photo")
     parser.add_argument("--cyanotype-strength", type=float, metavar="FACTOR",
                         help="use a fixed strength with --cyanotype (1 to 3, higher is darker)")
+    parser.add_argument("--cyanotype-test", action="store_true",
+                        help="compare labelled strengths on the first readable matching photo")
+    parser.add_argument("--test-strengths", type=strengths, metavar="N,N,...",
+                        help="strengths for --cyanotype-test (default 1,1.2,1.4,1.6,1.8,2)")
     parser.add_argument("--mirror", action="store_true",
                         help="flip each cyanotype page horizontally for ink-side-down contact printing")
-    parser.add_argument("--title", default="Contact sheet", help="heading printed on each page")
+    parser.add_argument("--title", help="heading printed on each page")
+    parser.add_argument("--photo", help="select by display filename, 16-character prefix or full SHA-256")
     parser.add_argument("--from", dest="start", type=date.fromisoformat, default=date.min, metavar="YYYY-MM-DD")
     parser.add_argument("--to", dest="end", type=date.fromisoformat, default=date.max, metavar="YYYY-MM-DD")
     parser.add_argument("--camera", default="", help="match part of a camera model")
@@ -67,6 +85,17 @@ def parse_args(argv=None):
         parser.error("--from must be on or before --to")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.cyanotype_test:
+        if args.negative or args.cyanotype_strength is not None:
+            parser.error("--cyanotype-test cannot be combined with --negative or --cyanotype-strength")
+        if args.style != "grid":
+            parser.error("--cyanotype-test uses a labelled grid for equal-sized comparisons")
+        args.cyanotype = True
+        args.test_strengths = args.test_strengths or DEFAULT_TEST_STRENGTHS
+    elif args.test_strengths is not None:
+        parser.error("--test-strengths requires --cyanotype-test")
+    if args.title is None:
+        args.title = "Strength test" if args.cyanotype_test else "Contact sheet"
     if args.mirror and not args.cyanotype:
         parser.error("--mirror requires --cyanotype")
     if args.cyanotype_strength is not None:
@@ -197,13 +226,18 @@ def select_photos(args):
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             print(f"Skipping {path.name}: {error}", file=sys.stderr)
     selection = []
+    target = args.photo.casefold() if args.photo is not None else None
     for photo in group_photos(photos):
+        if target is not None and target not in (photo.filename.casefold(), photo.digest, photo.digest[:16]):
+            continue
         if photo.sources:
             selection.append(photo)
         else:
             print(f"Skipping {photo.filename}: no JPEG available", file=sys.stderr)
     if not selection:
         raise ValueError("no displayable photos matched")
+    if target is not None and len(selection) > 1:
+        raise ValueError("multiple photos match --photo, narrow the filters or use the full SHA-256")
     if args.shuffle:
         random.shuffle(selection)
     else:
@@ -248,12 +282,13 @@ def load_image(photo, width, height, negative, crop=False):
     return None
 
 
+def cyanotype_curve(exponent):
+    return [round(255 * ((255 - level) / 255) ** exponent) for level in range(256)]
+
+
 def cyanotype_negative(image, strength=None):
     """Darken a grayscale negative while keeping pure black and white fixed."""
     gray = image.convert("L")
-
-    def curve(exponent):
-        return [round(255 * ((255 - level) / 255) ** exponent) for level in range(256)]
 
     if strength is None:
         # Brightest four input levels already invert to 0–3. Allow at most
@@ -261,11 +296,11 @@ def cyanotype_negative(image, strength=None):
         histogram = gray.histogram()
         limit = sum(histogram[-4:]) + sum(histogram) // 50
         for percent in range(180, 100, -5):
-            table = curve(percent / 100)
+            table = cyanotype_curve(percent / 100)
             if sum(count for level, count in zip(table, histogram) if level <= 3) <= limit:
                 return gray.point(table), percent / 100
         strength = 1.0
-    return gray.point(curve(strength)), strength
+    return gray.point(cyanotype_curve(strength)), strength
 
 
 @dataclass(frozen=True)
@@ -419,37 +454,82 @@ def draw_print(pdf, photo, image, number, width, height, show_credit, rotated):
         label(pdf, left, y - 1.35 * text_size, photo.credit, label_width, text_size - 0.5, MUTED)
 
 
-def render(args, photos, destination):
-    from reportlab.pdfgen.canvas import Canvas
+def draw_test_frame(pdf, image, strength, width, height):
+    """Keep the entire photograph and its comparison strip at a consistent scale."""
+    caption = 7 * MM
+    iw, ih = image.getSize()
+    scale = min(width / iw, (height - caption) / ih)
+    w, h = iw * scale, ih * scale
+    y = (caption - h) / 2
+    pdf.drawImage(image, -w / 2, y, w, h)
 
-    sheet = layout(args, len(photos))
-    pdf = Canvas(str(destination), pagesize=sheet.size, pageCompression=1)
-    pdf.setTitle(args.title)
-    pdf.setCreator("Phototek")
-    credits = {photo.credit for photo in photos}
-    common = len(credits) == 1
-    if common:
-        pdf.setAuthor(photos[0].credit)
-    raw = args.style == "raw"
-    count = 0
+    band = max(w, min(width, 46 * MM))
+    size = min(11, max(7, band / 18))
+    text = f"Strength {strength:.2f}" if band >= 38 * MM else f"{strength:.2f}"
+    pdf.setFillGray(0)
+    pdf.setFont("Helvetica-Bold", size)
+    y -= 5 * MM
+    pdf.drawString(-band / 2, y, text)
+
+    # Apply the same curve to eleven evenly spaced tones from black to white.
+    table = cyanotype_curve(strength)
+    left = -band / 2 + pdf.stringWidth(text, "Helvetica-Bold", size) + 3 * MM
+    step = (band / 2 - left) / 11
+    for i in range(11):
+        pdf.setFillGray(table[round(255 * i / 10)] / 255)
+        pdf.rect(left + i * step, y, step, size * 0.8, fill=1, stroke=0)
+    pdf.setStrokeGray(0.65)
+    pdf.setLineWidth(0.4)
+    pdf.rect(left, y, step * 11, size * 0.8)
+
+
+def print_images(args, photos, sheet):
+    """Yield the photo, print pixels and optional test strength for each frame."""
     for photo in photos:
-        image = load_image(photo, sheet.width, sheet.height, args.negative, crop=raw and not args.no_crop)
+        image = load_image(photo, sheet.width, sheet.height, args.negative,
+                           crop=args.style == "raw" and not args.no_crop)
         if image is None:
             print(f"Skipping {photo.filename}: cannot decode JPEG", file=sys.stderr)
             continue
+        if args.cyanotype_test:
+            # Start each curve from the same pixels, even across page breaks.
+            gray = image.convert("L")
+            for strength in args.test_strengths:
+                yield photo, gray.point(cyanotype_curve(strength)), strength
+            return
         if args.cyanotype:
             image, strength = cyanotype_negative(image, args.cyanotype_strength)
             if args.cyanotype_strength is None:
                 print(f"{photo.filename}: cyanotype strength {strength:.2f}", file=sys.stderr)
+        yield photo, image, None
+
+
+def render(args, photos, destination):
+    from reportlab.pdfgen.canvas import Canvas
+
+    sheet = layout(args, len(args.test_strengths) if args.cyanotype_test else len(photos))
+    pdf = Canvas(str(destination), pagesize=sheet.size, pageCompression=1)
+    pdf.setTitle(args.title)
+    pdf.setCreator("Phototek")
+    common = args.cyanotype_test or len({photo.credit for photo in photos}) == 1
+    count = 0
+    for photo, image, test_strength in print_images(args, photos, sheet):
         image = pdf_image(image, lossless=args.cyanotype)
         slot = count % sheet.per_page
         if slot == 0:
             if count:
                 pdf.showPage()
-            draw_page(pdf, args, sheet.size, photo.credit if common else "")
+            elif common:
+                pdf.setAuthor(photo.credit)
+            footer = photo.credit if common else ""
+            if args.cyanotype_test:
+                footer = " · ".join(filter(None, (photo.filename, photo.taken.date().isoformat(), footer)))
+            draw_page(pdf, args, sheet.size, footer)
         pdf.saveState()
         pdf.translate(*sheet.centre(slot))
-        if raw:
+        if test_strength is not None:
+            draw_test_frame(pdf, image, test_strength, sheet.width, sheet.height)
+        elif args.style == "raw":
             pdf.drawImage(image, -sheet.width / 2, -sheet.height / 2, sheet.width, sheet.height,
                           preserveAspectRatio=args.no_crop)
         else:
@@ -459,7 +539,7 @@ def render(args, photos, destination):
     if not count:
         raise ValueError("no readable JPEGs matched")
     pdf.save()
-    return count, math.ceil(count / sheet.per_page)
+    return (1 if args.cyanotype_test else count), math.ceil(count / sheet.per_page)
 
 
 def write_sheet(args, photos):
@@ -485,7 +565,8 @@ def main():
                 print(f"{photo.taken.isoformat()}\t{photo.filename}\t{photo.camera}\t{photo.lens}")
             return 0
         count, pages = write_sheet(args, photos)
-        print(f"{args.output} — {count} photo{'s' if count != 1 else ''}, "
+        comparison = f"{len(args.test_strengths)} strengths, " if args.cyanotype_test else ""
+        print(f"{args.output} — {count} photo{'s' if count != 1 else ''}, {comparison}"
               f"{pages} page{'s' if pages != 1 else ''} ({args.format})")
         return 0
     except ImportError:

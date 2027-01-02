@@ -100,12 +100,35 @@ class PdfSelectionTests(ArchiveFixture):
                         ["--format", "A5", "--per-page", "25"], ["--style", "bad"], ["--meta", "bad"],
                         ["--negative", "--cyanotype"], ["--cyanotype-strength", "1.5"],
                         ["--mirror"], ["--negative", "--mirror"],
+                        ["--negative", "--cyanotype-test"], ["--cyanotype-test", "--cyanotype-strength", "1.5"],
+                        ["--cyanotype-test", "--style", "raw"], ["--cyanotype-test", "--style", "rotated"],
+                        ["--test-strengths", "1,2"],
                         ["--cyanotype", "--cyanotype-strength", "0.9"],
                         ["--cyanotype", "--cyanotype-strength", "3.1"],
                         ["--cyanotype", "--cyanotype-strength", "nan"],
                         ["--from", "2026-01-01", "--to", "2025-12-31"]):
             with self.subTest(options=options), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.args(*options)
+
+    def test_comparison_requires_distinct_printable_strengths(self):
+        for values in ("1", "1,1.0", "0.9,2", "1,3.01", "1,nan", "1,inf", "1,,2", "1,1.001"):
+            with self.subTest(values=values), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.args("--cyanotype-test", "--test-strengths", values)
+
+    def test_photo_selection_uses_grouped_filename_or_digest_and_respects_filters(self):
+        first = self.add(1, "same.DNG")
+        self.add(2, "same.JPG")
+        second = self.add(3 << 252, "same.DNG", "2026-02-01T10:00:00")
+        with self.assertRaisesRegex(ValueError, "multiple"):
+            pdf.select_photos(self.args("--photo", "same.DNG"))
+        match, = pdf.select_photos(self.args("--photo", "SAME.dng", "--to", "2025-12-31"))
+        self.assertEqual(match.digest, first)
+        self.assertEqual(len(match.sources), 2)
+        for key in (second, second[:16]):
+            match, = pdf.select_photos(self.args("--photo", key, "--cyanotype-test"))
+            self.assertEqual(match.digest, second)
+        with self.assertRaisesRegex(ValueError, "no displayable"):
+            pdf.select_photos(self.args("--photo", second, "--to", "2025-12-31"))
 
     def test_paper_defaults_and_override(self):
         for paper, capacity in zip(("A1", "A2", "A3", "A4", "A5"), (96, 48, 24, 12, 6)):
@@ -271,6 +294,50 @@ class PdfPrintTests(ArchiveFixture):
         self.assertIn("1.35", result.stderr)
         self.assertIn("CYANOTYPE", self.text())
         self.assertIn("panorama.jpg", self.text())
+
+    def test_cyanotype_test_sheet_decodes_one_photo_and_labels_each_strength(self):
+        self.add(1, "other.DNG", preview=self.jpeg((180, 120), "black"))
+        self.add(2, "chosen.DNG", preview=self.jpeg((180, 120), (128, 128, 128)))
+        args = self.args("--cyanotype-test", "--photo", "chosen.DNG")
+        sheet = pdf.layout(args, 6)
+        with patch.object(pdf, "load_image", wraps=pdf.load_image) as load:
+            self.assertEqual(self.write("--cyanotype-test", "--photo", "chosen.DNG"), (1, 1))
+            load.assert_called_once()
+        text = self.text()
+        self.assertIn("chosen.DNG", text)
+        self.assertNotIn("other.DNG", text)
+        self.assertNotIn(b"/DCTDecode", self.output.read_bytes())
+        page = self.pixels()
+        for slot, strength in enumerate((1, 1.2, 1.4, 1.6, 1.8, 2)):
+            self.assertIn(f"{strength:.2f}", text)
+            x, y = sheet.centre(slot)
+            pixel = page.getpixel((round(x), round(sheet.size[1] - y)))
+            expected = round(255 * (127 / 255) ** strength)
+            self.assertEqual(pixel, (expected,) * 3)
+        # A normal fixed-strength export must reproduce the selected test frame.
+        self.write("--photo", "chosen.DNG", "--cyanotype", "--cyanotype-strength", "1.4")
+        x, y = sheet.centre(2)
+        self.assertEqual(self.pixels().getpixel((290, 420)), page.getpixel((round(x), round(sheet.size[1] - y))))
+
+    def test_custom_cyanotype_test_mirrors_every_page_and_skips_unreadable_source(self):
+        self.add(1, "1.DNG", preview=b"broken")
+        self.add(2, "2.DNG", preview=self.jpeg((180, 120), (128, 128, 128)))
+        self.add(3, "3.DNG", preview=self.jpeg((180, 120), "black"))
+        command = [sys.executable, Path(pdf.__file__).parent, "pdf", self.root, self.output,
+                   "--cyanotype-test", "--test-strengths", "1.25,1.35,1.45", "--mirror",
+                   "--per-page", "2", "--format", "A5", "--landscape"]
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        self.assertIn("Skipping 1.DNG", result.stderr)
+        self.assertIn("1 photo, 3 strengths, 2 pages", result.stdout)
+        page = self.pixels()
+        second = self.pixels(2)
+        self.assertGreater(page.getpixel((440, 220))[0], page.getpixel((150, 220))[0])
+        self.assertLess(second.getpixel((440, 220))[0], page.getpixel((150, 220))[0])
+        self.assertEqual(second.getpixel((150, 220)), (255, 255, 255))
+        previous = self.output.read_bytes()
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, "no readable"):
+            self.write("--cyanotype-test", "--photo", "1.DNG")
+        self.assertEqual(self.output.read_bytes(), previous)
 
     def test_mirror_reflects_the_whole_cyanotype_sheet_on_every_page(self):
         from PIL import Image
