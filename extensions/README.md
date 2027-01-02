@@ -17,6 +17,9 @@ Playback uses GTK 3 and PyGObject. On Debian or Ubuntu, install them with
 `sudo apt install python3-gi gir1.2-gtk-3.0` and use the system Python.
 No pip packages, ExifTool, database or server are needed.
 
+For a permanent display, see [A Raspberry Pi in the gallery](https://adulau.github.io/phototek/exhibition.html#sec-pi)
+for the wiring diagram, installation, startup on login and a printable page for the attendant.
+
 Run this from the repository root to play on your primary screen.
 
 ```sh
