@@ -22,9 +22,10 @@ with the same camera model and capture time. Importing the four DNGs
 alone gives each photo a single **Original ↓** link.
 
 The [PDF extension](../extensions/README.md#pdf-contact-sheets) uses the same
-four photos for the [text-free sheet](pdf-raw.png) and the [tilted negative
-prints](pdf-negative.png). Both use A4 landscape paper and four frames per page.
-The first example centre-crops the photos. The second inverts the tones.
+four photos on A4 landscape paper, four frames per page. The [text-free
+sheet](pdf-raw.png) centre-crops the photos. The [tilted negative prints](pdf-negative.png)
+invert the tones. The [Steidl-inspired proof](pdf-steidl.png) keeps the whole
+frame and adds the capture date, camera and lens.
 
 The [A5 cyanotype step test](cyanotype-steps.pdf) compares 12 strengths
 using the [PDF extension's grayscale curve](../extensions/README.md#cyanotype-negatives).
