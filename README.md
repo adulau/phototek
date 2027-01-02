@@ -173,6 +173,7 @@ local storage is available.
 | Fondation | [Pastel exhibition cards](samples/fondation-light.png) | [Dark exhibition cards](samples/fondation-dark.png) |
 | Leica | [Black on white](samples/leica-light.png) | [White on black](samples/leica-dark.png) |
 | Magnum | [White with teal captions](samples/magnum-light.png) | [Charcoal with teal captions](samples/magnum-dark.png) |
+| Steidl | [Vermilion on white](samples/steidl-light.png) | [Coral on charcoal](samples/steidl-dark.png) |
 
 Inspired by [Leica Camera](https://leica-camera.com/en-int), the [Leica theme](themes/leica.css)
 pairs a red dot with black-and-white controls. Photos keep their original colours.
@@ -183,6 +184,12 @@ The [Magnum theme](themes/magnum.css) takes inspiration from [Magnum Photos](htt
 On wide screens, the first photo matching your filters on each page appears
 larger, with its caption alongside. On phones, captions sit below each photo.
 Use `--theme magnum` with `--mode light`, `--mode dark` or `--mode system`.
+
+The [Steidl theme](themes/steidl.css) shares the serif titles and red margin
+notes of the [Phototek manual](https://adulau.github.io/phototek/selection.html).
+Both draw on [Victor Balko’s design for Steidl Publishers](https://www.victorbalko.com/steidl-ci/index.html).
+Capture dates run beside the photographs on wide screens and below them on phones.
+Use `--theme steidl` to follow the system, or add `--mode light` or `--mode dark`.
 
 Use `--theme` and `--mode` on import or rebuild to set defaults for readers
 without saved preferences. To open an existing archive in Fondation with a

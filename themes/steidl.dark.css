@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+:root {
+  --background: #141414;
+  --surface: #1c1c1c;
+  --text: #fffaf0;
+  --secondary: #d3d0ca;
+  --muted: #aeaca8;
+  --border: #787673;
+  --divider: #454441;
+  --panel: #2a2928;
+  --accent: #ff887b;
+  --on-accent: #141414;
+  --emphasis: var(--accent);
+  --mark: #ff6555;
+  --row-hover: #3a2521;
+}

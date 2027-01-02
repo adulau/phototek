@@ -8,7 +8,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 figures = root / "figures"
 figures.mkdir(exist_ok=True)
-for name in ("contact-sheet", "archive-size", "viewer-metadata", "slideshow",
+for name in ("contact-sheet", "archive-size", "viewer-metadata", "steidl-dark", "slideshow",
              "pdf-raw", "pdf-negative", "cyanotype-photo-test"):
     shutil.copyfile(root.parent / "samples" / f"{name}.png", figures / f"{name}.png")
 

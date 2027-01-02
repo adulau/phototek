@@ -46,11 +46,15 @@ Look for `L1001035.DNG` and `L1001082.DNG`. Save the list next to the proof if y
 
 ## Hang the sheet differently
 
-Classic opens in Light. Fondation alternates soft caption colours. Leica sets a red accent against a monochrome layout. Magnum gives the first match more space on wide screens. Choose **Light**, **Dark** or **System** independently of **Theme**. Your filters and place survive a change. The browser remembers choices per archive where storage is available.
+Classic opens in Light. Fondation alternates soft caption colours. Leica sets a red accent against a monochrome layout. Magnum gives the first match more space on wide screens. Steidl borrows this book’s serif titles and red marginal notes.
+
+Choose **Light**, **Dark** or **System** independently of **Theme**. Your filters and place survive a change. The browser remembers choices per archive where storage is available.
 
 ```sh
 python3 phototek.py --rebuild "$A" \
-  --theme fondation --mode dark
+  --theme steidl --mode dark
 ```
 
 This sets the initial appearance for a new reader. Saved preferences take precedence. Other than Classic, themes default to System. Check the hanging order on a narrow screen too. A lead image can change when a reader filters the set.
+
+![Steidl in Dark mode. Switch to Light and compare the edge of the sky in the lake photograph against white paper.](figures/steidl-dark.png){fig-alt="Four monochrome photographs on charcoal with red capture dates running vertically beside each frame."}
