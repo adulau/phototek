@@ -387,10 +387,13 @@
     img.src = source.preview;
   }
 
-  // The regenerable cache can disappear after this static page was built.
+  // A file can disappear after this static page was built.
   function tryFallback(img, entry) {
-    if (!entry?.fallback || img.getAttribute("src") !== entry.preview) return false;
-    showPreview(img, entry.fallback);
+    if (!entry?.fallbacks.length) return false;
+    const sources = [entry, ...entry.fallbacks];
+    const current = sources.findIndex(source => source.preview === img.getAttribute("src"));
+    if (current < 0 || current + 1 >= sources.length) return false;
+    showPreview(img, sources[current + 1]);
     return true;
   }
 
@@ -398,7 +401,7 @@
     const img = event.target;
     const card = img.closest("article");
     const entry = current.entries[Array.from(main.children).indexOf(card)];
-    if (tryFallback(img, entry)) img.closest("a").href = entry.fallback.preview;
+    if (tryFallback(img, entry)) img.closest("a").href = img.getAttribute("src");
   }, true);
 
   function viewPhoto(i) {
@@ -483,13 +486,19 @@
     dialog.scrollTop = 0;
   };
 
-  function addSection(title, rows) {
+  function addSection(title, rows, digest) {
     if (!rows.length) return;
     const body = table.createTBody();
     const header = document.createElement("th");
     header.scope = "rowgroup";
     header.colSpan = 2;
     header.textContent = title;
+    if (digest) {
+      const link = document.createElement("a");
+      link.href = "metadata/" + digest + ".json";
+      link.textContent = "JSON";
+      header.append(" · ", link);
+    }
     body.insertRow().append(header);
     for (const [label, value] of rows) {
       const row = body.insertRow();
@@ -505,7 +514,7 @@
     if (!event.target.matches(".metadata")) return;
     const card = event.target.closest("article");
     const entry = current.entries[Array.from(main.children).indexOf(card)];
-    const photo = JSON.parse(card.querySelector("script").textContent);
+    const [photo, ...companions] = JSON.parse(card.querySelector("script").textContent);
     dialog.querySelector("h2").textContent = photo.filename;
     find.value = "";
     noFields.hidden = true;
@@ -519,20 +528,31 @@
     addSection("Archive", [
       ["Original", photo.original], ["Date source", photo.date_source || ""], ["SHA-256", photo.sha256]
     ]);
+    for (const other of companions) {
+      addSection(other.filename, [
+        ["Original", other.original], ["SHA-256", other.sha256],
+        ["Taken", other.taken_at.replace("T", " ")], ["Author", other.author],
+        ["License", other.license], ...Object.entries(other.custom)
+      ], other.sha256);
+    }
     const cache = photo.jpeg_cache;
-    if (cache && cache.path === entry.preview) {
+    if (cache && [entry, ...entry.fallbacks].some(source => source.preview === cache.path)) {
       addSection("JPEG cache", [
         ["File", cache.path], ["Dimensions", cache.width + " × " + cache.height + " px"],
         ["Quality", cache.quality], ["Bytes", cache.bytes]
       ]);
     }
-    const groups = new Map();
-    for (const [key, value] of Object.entries(photo.tags)) {
-      const [group, ...parts] = key.split(":");
-      if (!groups.has(group)) groups.set(group, []);
-      groups.get(group).push([parts.join(":") || key, value]);
+    for (const record of [photo, ...companions]) {
+      const groups = new Map();
+      for (const [key, value] of Object.entries(record.tags)) {
+        const [group, ...parts] = key.split(":");
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push([parts.join(":") || key, value]);
+      }
+      for (const [group, rows] of groups) {
+        addSection(companions.length ? record.filename + " · " + group : group, rows);
+      }
     }
-    for (const [group, rows] of groups) addSection(group, rows);
     dialog.showModal();
     dialog.scrollTop = 0;
   });

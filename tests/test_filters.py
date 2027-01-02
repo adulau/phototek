@@ -6,7 +6,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import phototek
 from tests.test_jpeg import JPEG
@@ -50,7 +50,78 @@ def make_sheet(root, large=False):
     return (root / "index.html").read_text(encoding="utf-8")
 
 
+def add_pair(root):
+    """Pair the newest JPEG with a DNG that has a preview and a render."""
+    digest = f"{500:064x}"
+    sidecar = root / "metadata" / f"{3:064x}.json"
+    jpg = json.loads(sidecar.read_text())
+    jpg["filename"] = "Street #1.JpEg"
+    jpg["original"] = "photos/Street #1.JpEg"
+    jpg["custom"]["place"] = "JPG-only field"
+    jpg["tags"].update({"File:ImageWidth": 4000, "File:ImageHeight": 3000})
+    (root / "photos/3.jpg").rename(root / jpg["original"])
+    sidecar.write_text(json.dumps(jpg))
+    cached = f"jpeg-cache/{digest}.jpg"
+    raw = dict(jpg, sha256=digest, filename="street #1.DNG", original="photos/street #1.DNG",
+               tags={"File:FileType": "DNG", "IFD0:Orientation": 6}, custom={"place": "Raw field"},
+               jpeg_cache={"path": cached, "bytes": len(JPEG), "width": 3840, "height": 2567, "quality": 92})
+    (root / raw["original"]).write_bytes(b"raw")
+    (root / "jpeg-cache").mkdir()
+    (root / cached).write_bytes(JPEG)
+    (root / "previews" / f"{digest}.jpg").write_bytes(JPEG)
+    (root / "metadata" / f"{digest}.json").write_text(json.dumps(raw))
+    return raw, jpg
+
+
 class SheetTests(unittest.TestCase):
+    def test_group_before_pagination_and_count_all_original_bytes(self):
+        with tempfile.TemporaryDirectory() as temp, patch("phototek.PAGE_SIZE", 4):
+            root = Path(temp)
+            make_sheet(root)
+            raw, jpg = add_pair(root)
+            phototek.archive(None, root, {})
+            html = (root / "index.html").read_text()
+            self.assertEqual(html.count("<article>"), 4)
+            self.assertIn("Total photos<strong>4</strong>", html)
+            self.assertIn(f'title="{4 * len(JPEG) + 3} bytes"', html)
+            self.assertEqual(html.count("<a download"), 5)
+            self.assertIn('src="photos/Street%20%231.JpEg"', html)
+            self.assertIn('download href="photos/street%20%231.DNG"', html)
+            self.assertIn('download href="photos/Street%20%231.JpEg"', html)
+            self.assertFalse((root / "metadata/sheets").exists())
+            for record in (raw, jpg):
+                path = root / "metadata" / (record["sha256"] + ".json")
+                self.assertEqual(json.loads(path.read_text()), record)
+
+    def test_conflicting_serials_and_distinct_captures_stay_separate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            make_sheet(root)
+            _, jpg = add_pair(root)
+            for i, serial in [(3, "123"), (400, "456")]:
+                jpg["sha256"] = f"{i:064x}"
+                jpg["tags"]["ExifIFD:SerialNumber"] = serial
+                (root / "metadata" / (jpg["sha256"] + ".json")).write_text(json.dumps(jpg))
+            phototek.archive(None, root, {})
+            self.assertEqual((root / "index.html").read_text().count("<article>"), 6)
+
+    def test_reimported_cache_follows_dng_across_months(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            make_sheet(root, large=True)
+            raw, jpg = add_pair(root)
+            jpg.update(filename=raw["sha256"] + ".jpg", taken_at="2026-02-01T12:00:00")
+            jpg["tags"] = {"File:FileType": "JPEG"}
+            (root / "metadata" / (jpg["sha256"] + ".json")).write_text(json.dumps(jpg))
+            phototek.archive(None, root, {})
+            html = (root / "index.html").read_text()
+            self.assertEqual(html.count("<article>"), 4)
+            self.assertIn('Total photos<strong>126</strong>', html)
+            self.assertIn(f'src="{raw["jpeg_cache"]["path"]}"', html)
+            self.assertIn("Cache JPG ↓", html)
+            self.assertNotIn('"month":"2026-02"', html)
+            self.assertIn('"month":"2025-01"', html)
+
     def test_archive_totals_cover_all_months_and_only_originals(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -149,7 +220,7 @@ class BrowserTests(unittest.TestCase):
 
     def open_sheet(self):
         def serve(route):
-            path = self.root / urlsplit(route.request.url).path.lstrip("/")
+            path = self.root / unquote(urlsplit(route.request.url).path.lstrip("/"))
             if path.is_file():
                 route.fulfill(path=path)
             else:
@@ -542,6 +613,37 @@ class BrowserTests(unittest.TestCase):
         viewer.get_by_label("Close viewer").click()
         self.assertEqual(page.locator("#period").input_value(), "2")
         self.assertEqual(page.get_by_role("combobox", name="Lens").input_value(), "85 mm")
+
+    def test_pair_downloads_search_and_viewer_fallback(self):
+        page = self.page
+        make_sheet(self.root, large=True)
+        raw, jpg = add_pair(self.root)
+        phototek.archive(None, self.root, {})
+        self.open_sheet()
+        card = page.locator("article").first
+        self.assertEqual(page.locator("#count").inner_text(), "126")
+        self.assertEqual(card.locator("a[download]").all_text_contents(), ["DNG ↓", "JPG ↓"])
+        self.assertEqual(card.locator("img").get_attribute("src"), "photos/Street%20%231.JpEg")
+        search = page.get_by_role("searchbox", name="Search photos")
+        for term in ("Street #1.JpEg", "JPG-only field", "Raw field"):
+            search.fill(term)
+            page.wait_for_function('document.querySelector("#count").textContent === "1 / 126"')
+            self.assertEqual(page.locator("article:visible h2").all_text_contents(), [raw["filename"]])
+        card.locator(".metadata").click()
+        self.assertIn("JPG-only field", page.locator("#metadata").inner_text())
+        self.assertEqual(page.locator("#metadata a").get_attribute("href"), f'metadata/{jpg["sha256"]}.json')
+        page.keyboard.press("Escape")
+        (self.root / jpg["original"]).unlink()
+        (self.root / raw["jpeg_cache"]["path"]).unlink()
+        preview = f'previews/{raw["sha256"]}.jpg'
+        page.reload()
+        page.wait_for_function('document.querySelector(".frame img").naturalWidth === 12')
+        self.assertEqual(card.locator(".frame a").get_attribute("href"), preview)
+        card.locator(".frame a").click()
+        page.wait_for_function('document.querySelector("#viewer img").naturalWidth === 12')
+        self.assertEqual(page.locator("#viewer img").get_attribute("src"), preview)
+        self.assertIn("90deg", page.locator("#viewer img").get_attribute("style"))
+        self.assertEqual(page.locator("#position").inner_text(), "1 / 126")
 
     def test_cached_preview_and_fallback_after_removal(self):
         page = self.page

@@ -29,21 +29,34 @@ python3 phototek.py /media/LEICA/DCIM ~/Pictures/Phototek \
 ```
 
 The same command works for JPEG-only cards and mixed DNG/JPEG cards from
-different cameras. A pair such as `IMG_0001.DNG` and `IMG_0001.JPG` gets two
-separate cards on the sheet. The [slideshow](extensions/README.md#one-slide-per-photo)
-shows one slide for a matching pair using the highest-resolution JPEG available.
+different cameras. A matching pair such as `IMG_0001.DNG` and `IMG_0001.JPG`
+shares one card with separate **DNG ↓** and **JPG ↓** download links.
+Both archived originals and their JSON records remain intact.
 
 Open `~/Pictures/Phototek/index.html` in a browser. Click a photo to open the
-[full-screen viewer](samples/viewer.png), **Original** for the archived file, **JSON** for its sidecar or
-**Metadata** for the full record. The sheet uses relative links and needs no
-server. You can move the archive as a unit.
+[full-screen viewer](samples/viewer.png). Single files have an **Original**
+download link. The sheet uses relative links and needs no server. You can
+move the archive as a unit.
+
+### One card per photo
+
+The sheet and [slideshow](extensions/README.md#one-slide-per-photo) pair
+files by filename stem, capture time and camera model. Conflicting camera
+serial numbers or multiple possible DNGs keep the photos separate. A
+reimported `<sha256>.jpg` cache follows its DNG even across different months.
+
+The card and viewer show the JPEG with the most pixels among the rendered
+cache, camera JPEG and embedded preview. The render wins a tie. If a file
+becomes unreadable, the browser tries the next version. The DNG supplies
+the caption and date. To update an existing archive, run
+`python3 phototek.py --rebuild ~/Pictures/Phototek` with the updated
+script and template. No photos need to be reimported.
 
 ### High-quality JPEG cache
 
 Phototek **automatically renders Leica M Monochrom (Typ 246) DNGs** after
 import. Other cameras keep their embedded previews unless you request a
-render. The contact sheet and full-screen viewer automatically prefer a
-cached JPEG. The original download always points to the archived file.
+render. Download links always point to archived originals.
 
 Install the optional renderer and fill in the cache for an existing archive
 without reconnecting the card.
@@ -257,13 +270,13 @@ text search reads the other pages to index their metadata in memory, which can
 take a moment for a large collection. It does not load their photographs.
 
 Open **Metadata** on a card to browse the [grouped metadata table](samples/metadata.png).
-Use **Find a field or value** to narrow that table without changing the contact
-sheet filters. **JSON** still opens the original sidecar.
+Search covers the filenames and metadata of both members of a pair. **JSON**
+on the card opens the DNG sidecar for a pair. The table links to the JPEG
+sidecar next to its filename. Use **Find a field or value** to narrow the
+table without changing the contact sheet filters.
 
 These controls use JavaScript and work offline. Keep `metadata/sheets/` with
-`index.html` when moving large archives. To update an existing sheet, run
-`python3 phototek.py --rebuild ~/Pictures/Phototek` with the updated script
-and template. No photos need to be reimported.
+`index.html` when moving large archives.
 
 ### Explore archive statistics
 
@@ -278,10 +291,12 @@ agrees with the row. Year and month rows fill in both date fields. Choose
 **All photos** to clear the filters, or press **Esc** or **Close** to return
 to the same page with your filters intact.
 
-The footer counts distinct known cameras and lenses by name. The table also
-includes photos with unknown equipment so the counts add up. Hover over
-**Original size** for the exact byte count. Unavailable originals still count
-as photos and are flagged alongside the size totals.
+The footer and breakdowns count a pair as one photo and include the sizes
+of both archived files. Generated previews and caches do not add to the
+original size. The footer counts distinct known cameras and lenses by name.
+The table also includes photos with unknown equipment so the counts add
+up. Hover over **Original size** for the exact byte count. Missing files
+are flagged alongside the size totals.
 
 ### Photographer, license and lens
 

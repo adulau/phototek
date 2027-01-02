@@ -177,12 +177,28 @@ class JpegTests(unittest.TestCase):
         self.assertEqual(phototek.read_tags(preview)["IFD0:Artist"], "Photographer")
 
     @unittest.skipUnless(os.environ.get("PHOTOTEK_SAMPLES"), "see samples/README.md")
-    def test_mixed_card_keeps_both_halves_of_a_raw_jpeg_pair(self):
+    def test_mixed_card_only_pairs_matching_captures(self):
         sample = Path(os.environ["PHOTOTEK_SAMPLES"]) / "L1000713.DNG"
         shutil.copyfile(sample, self.card / sample.name)
-        (self.card / "L1000713.JPG").write_bytes(JPEG)
+        camera_jpeg = self.card / "L1000713.JPG"
+        camera_jpeg.write_bytes(JPEG)
         sheet = self.run_import()
         self.assertEqual(sheet.count("<article>"), 2)
         self.assertIn("<h2>L1000713.JPG</h2>", sheet)
         self.assertIn("<h2>L1000713.DNG</h2>", sheet)
         self.assertEqual(self.run_import(), sheet)
+
+        # A camera pair has the same capture time and camera model.
+        with tempfile.TemporaryDirectory() as temp:
+            self.output = Path(temp) / "paired"
+            subprocess.run(["exiftool", "-overwrite_original", "-TagsFromFile", sample,
+                            "-Model", "-DateTimeOriginal", camera_jpeg],
+                           check=True, stdout=subprocess.DEVNULL)
+            sheet = self.run_import()
+            self.assertEqual(sheet.count("<article>"), 1)
+            self.assertIn(f'src="previews/{phototek.sha256(sample)}.jpg"', sheet)
+            for path in (sample, camera_jpeg):
+                archived = f"2026/11/21/{phototek.sha256(path)[:16]}_{path.name}"
+                self.assertIn(f'download href="{archived}"', sheet)
+                self.assertEqual(phototek.sha256(self.output / archived), phototek.sha256(path))
+            self.assertEqual(self.run_import(), sheet)
