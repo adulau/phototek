@@ -98,6 +98,10 @@ class PdfSelectionTests(ArchiveFixture):
     def test_invalid_options(self):
         for options in (["archive"], ["--format", "A6"], ["--per-page", "0"], ["--limit", "-1"],
                         ["--format", "A5", "--per-page", "25"], ["--style", "bad"], ["--meta", "bad"],
+                        ["--negative", "--cyanotype"], ["--cyanotype-strength", "1.5"],
+                        ["--cyanotype", "--cyanotype-strength", "0.9"],
+                        ["--cyanotype", "--cyanotype-strength", "3.1"],
+                        ["--cyanotype", "--cyanotype-strength", "nan"],
                         ["--from", "2026-01-01", "--to", "2025-12-31"]):
             with self.subTest(options=options), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.args(*options)
@@ -212,6 +216,60 @@ class PdfPrintTests(ArchiveFixture):
         self.assertEqual(image.getpixel((300, 100)), (0, 0, 0))
         self.assertEqual(image.getpixel((10, 100)), (0, 0, 0))
         self.assertFalse(self.text().strip())
+
+    def test_cyanotype_curve_preserves_endpoints_and_darkens_midtones(self):
+        from PIL import Image
+        ramp = Image.frombytes("L", (256, 1), bytes(range(256)))
+        reference, _ = pdf.cyanotype_negative(ramp, 1.0)
+        stronger, _ = pdf.cyanotype_negative(ramp, 2.0)
+        self.assertEqual(reference.tobytes(), bytes(reversed(range(256))))
+        values = stronger.tobytes()
+        self.assertEqual((values[0], values[127], values[255]), (255, 64, 0))
+        self.assertEqual(list(values), sorted(values, reverse=True))
+        self.assertEqual(ramp.tobytes(), bytes(range(256)))
+
+    def test_auto_strength_limits_new_near_black_pixels_per_photo(self):
+        from PIL import Image
+        # Already black areas do not consume the two percent allowance.
+        for highlights, level, expected in ((2, 244, 1.80), (3, 244, 1.35), (3, 251, 1.00)):
+            pixels = [255] * 30 + [level] * highlights + [100] * (70 - highlights)
+            photo = Image.frombytes("L", (10, 10), bytes(pixels))
+            result, strength = pdf.cyanotype_negative(photo)
+            self.assertEqual(strength, expected)
+            self.assertLessEqual(sum(result.histogram()[:4]), 32)
+            self.assertEqual(result.tobytes(), pdf.cyanotype_negative(photo, strength)[0].tobytes())
+
+    def test_cyanotype_pdf_is_grayscale_and_standard_negative_stays_in_colour(self):
+        self.add(1, "colour.JPG", preview=self.jpeg((180, 120), (40, 100, 190)))
+        self.write("--negative", "--style", "raw")
+        original = self.pixels().getpixel((290, 420))
+        self.assertGreater(max(original) - min(original), 140)
+        self.assertIn(b"/DCTDecode", self.output.read_bytes())
+        self.write("--cyanotype", "--cyanotype-strength", "1.5", "--style", "raw")
+        self.assertNotIn(b"/DCTDecode", self.output.read_bytes())
+        image = self.pixels()
+        self.assertFalse(self.text().strip())
+        self.assertEqual(image.getpixel((1, 1)), (0, 0, 0))
+        grey = image.getpixel((290, 420))
+        self.assertEqual(len(set(grey)), 1)
+        self.assertAlmostEqual(grey[0], 130, delta=3)
+
+    def test_launcher_reports_auto_strength_after_cropping(self):
+        from PIL import Image
+        # Bright edges should only constrain the strength when they are printed.
+        self.add(1, "panorama.jpg", preview=None, original="panorama.jpg")
+        photo = Image.new("L", (600, 120), 244)
+        photo.paste(100, (180, 0, 420, 120))
+        photo.save(self.root / "panorama.jpg", quality=100)
+        command = [sys.executable, Path(pdf.__file__).parent, "pdf", self.root, self.output, "--cyanotype"]
+        result = subprocess.run([*command, "--style", "raw"], capture_output=True, text=True, check=True)
+        self.assertIn("panorama.jpg", result.stderr)
+        self.assertIn("1.80", result.stderr)
+        self.assertFalse(self.text().strip())
+        result = subprocess.run([*command, "--style", "rotated"], capture_output=True, text=True, check=True)
+        self.assertIn("1.35", result.stderr)
+        self.assertIn("CYANOTYPE", self.text())
+        self.assertIn("panorama.jpg", self.text())
 
     def test_launcher_rotates_prints_and_inverts_only_the_pixels(self):
         self.add(1, "frame.JPG", preview=None, original="photo.jpg")

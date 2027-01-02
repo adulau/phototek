@@ -144,6 +144,49 @@ the selection. Set `--per-page N` to fix the layout across exports, including
 a partially filled last page. For edge-to-edge black paper, choose borderless
 printing on a printer that supports it.
 
+### Cyanotype negatives
+
+Use `--cyanotype` for a grayscale digital negative on transparency film.
+Phototek adjusts each photo after cropping, prints the chosen strength
+beside its filename in the terminal and embeds the adjusted pixels losslessly.
+This can make the PDF larger. The raw layout stays text-free. The ordinary
+`--negative` option still inverts the original colours. Choose one mode per export.
+
+```sh
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/cyanotype.pdf \
+    --style raw --landscape --per-page 4 --no-crop --cyanotype
+```
+
+**Automatic strength** is an image-based starting point. Phototek tries
+strengths from 1.80 down to 1.00 in steps of 0.05. It picks the strongest
+curve that moves at most another 2% of the photo's pixels into the darkest
+four negative levels (0–3 of 255). This protects detail in the original
+highlights. A photo with very bright areas may stay at 1.00.
+
+**Fixed strength** applies one curve to every photo. Set any value from
+1 to 3 with `--cyanotype-strength`. At 1, the result is a simple grayscale
+inversion. Higher values darken the midtones while keeping pure black and
+white fixed. For an original grayscale value `g` between 0 and 1, the
+negative value is `(1 - g) ** strength`.
+
+```sh
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/cyanotype-fixed.pdf \
+    --style raw --cyanotype --cyanotype-strength 1.4
+```
+
+**Test your process.** The photo alone cannot predict how much UV the
+ink and film will block. To choose a strength for your setup, print the
+[A5 step test](../samples/cyanotype-steps.pdf) on your usual film with
+the same printer settings you will use for the negatives. If you place
+the ink side against the paper, mirror the page once in the print driver.
+Phototek preserves the image orientation.
+
+Expose and wash the test with your usual paper, coating and exposure.
+Once dry, compare the 21 steps in each row. Look for distinct tones from
+deep blue to paper white, especially near the ends. Use that row's strength
+for your sheet. Every row has the same black and clear endpoints, so if
+neither end prints correctly, check exposure and ink coverage first.
+
 ### Filter a PDF
 
 Use the [slideshow filters](#pick-the-photos) to select dates, camera, lens,
