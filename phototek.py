@@ -13,6 +13,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import struct
 import subprocess
 import sys
 from collections import defaultdict
@@ -572,32 +573,118 @@ def build_jpeg_cache(db, root, settings, force, progress, imported=None):
         progress.update(refresh=progress.done == progress.total)
 
 
-def sheet_entry(photo, root):
+def sheet_groups(db):
+    """Keep only capture keys and ordered digests in memory across pages."""
+    # Match the standalone slideshow's rules without requiring any extensions.
+    groups = {}
+    raws = {}
+    captures = defaultdict(list)
+    jpegs = []
+    rows = db.execute("SELECT sha256, taken_at, data FROM photos ORDER BY taken_at DESC, sha256")
+    for digest, taken, data in rows:
+        photo = json.loads(data)
+        tags = photo["tags"]
+        groups[digest] = (taken[:7], [digest])
+        stem = Path(photo["filename"]).stem.casefold().removeprefix(digest[:16] + "_")
+        camera = first_tag(tags, "IFD0:Model", "IFD0:Make")
+        serial = first_tag(tags, "ExifIFD:SerialNumber", "IFD0:CameraSerialNumber", "ExifIFD:BodySerialNumber")
+        key = (stem, taken, camera.casefold())
+        if photo["filename"].lower().endswith(".dng"):
+            raws[digest] = serial
+            captures[key].append(digest)
+        else:
+            jpegs.append((digest, key, serial))
+
+    candidates = defaultdict(list)
+    for digest, key, serial in jpegs:
+        stem = key[0]
+        if stem in raws:
+            # A reimported cache or preview is named after the DNG's full hash.
+            candidates[stem].append((digest, serial, True))
+            continue
+        matching = [raw for raw in captures.get(key, ())
+                    if not raws[raw] or not serial or raws[raw] == serial]
+        if len(matching) == 1:
+            candidates[matching[0]].append((digest, serial, False))
+
+    for raw, members in candidates.items():
+        # A missing DNG serial cannot resolve conflicting camera JPEGs.
+        serials = {serial for _, serial, _ in members if serial}
+        if raws[raw]:
+            serials.add(raws[raw])
+        # List camera originals before any reimported copies of the cache.
+        members.sort(key=lambda member: member[2])
+        for digest, serial, derivative in members:
+            if len(serials) <= 1 or (derivative and not serial):
+                groups[raw][1].append(digest)
+                del groups[digest]
+    return groups
+
+
+def jpeg_pixels(path, dimensions):
+    """Use recorded JPEG dimensions or read only the frame header on rebuild."""
+    width, height = dimensions
+    if all(isinstance(n, int) and n > 0 for n in dimensions):
+        return width * height
+    try:
+        with path.open("rb") as stream:
+            if stream.read(2) != b"\xff\xd8":
+                return 0
+            while stream.read(1) == b"\xff":
+                marker = stream.read(1)
+                while marker == b"\xff":
+                    marker = stream.read(1)
+                if marker in (b"\xd9", b"\xda"):
+                    break
+                size = int.from_bytes(stream.read(2), "big")
+                if size < 2:
+                    break
+                if marker in (b"\xc0", b"\xc1", b"\xc2", b"\xc3") and size >= 8:
+                    height, width = struct.unpack(">xHH", stream.read(5))
+                    return width * height
+                stream.seek(size - 2, 1)
+    except (OSError, struct.error):
+        pass
+    return 0
+
+
+def sheet_previews(photo, root):
+    """Yield paths, browser rotations and JPEG dimensions in tie-break order."""
+    tags = photo["tags"]
+    jpeg = tags.get("File:FileType", FILE_TYPES.get(Path(photo["filename"]).suffix.lower())) == "JPEG"
+    if cached := cached_jpeg(root, photo):
+        cache = photo["jpeg_cache"]
+        yield cached, 0, (cache.get("width"), cache.get("height"))
+    preview = f"previews/{photo['sha256']}.jpg"
+    if jpeg:
+        # The browser applies EXIF orientation to camera JPEGs and credited copies.
+        for path in (preview, photo["original"]):
+            if original_size(root, path) is not None:
+                yield path, 0, (tags.get("File:ImageWidth"), tags.get("File:ImageHeight"))
+    elif original_size(root, preview) is not None:
+        # DNG dimensions describe the sensor, not the embedded JPEG.
+        rotation = {3: 180, 6: 90, 8: -90}.get(tags.get("IFD0:Orientation"), 0)
+        yield preview, rotation, (None, None)
+
+
+def sheet_entry(photo, root, companions=()):
     """Keep enough information to view a match without loading its month."""
     tags = photo["tags"]
-    jpeg = tags.get("File:FileType") == "JPEG"
-    preview = f"previews/{photo['sha256']}.jpg"
-    if not (root / preview).is_file():
-        preview = quote(photo["original"]) if jpeg else ""
-    # Standalone JPEGs retain EXIF orientation, which the browser applies.
-    orientation = 1 if jpeg else tags.get("IFD0:Orientation", 1)
-    entry = {
+    sources = [source for record in (photo, *companions) for source in sheet_previews(record, root)]
+    if len(sources) > 1:
+        sources.sort(key=lambda s: jpeg_pixels(root / s[0], s[2]), reverse=True)
+    previews = [{"preview": quote(path), "rotation": rotation} for path, rotation, _ in sources]
+    return {
         "filename": photo["filename"],
-        "preview": preview,
-        "rotation": {3: 180, 6: 90, 8: -90}.get(orientation, 0),
+        **(previews[0] if previews else {"preview": "", "rotation": 0}),
+        "fallbacks": previews[1:],
         "date": photo["taken_at"][:10],
         "camera": first_tag(tags, "IFD0:Model", "IFD0:Make") or "Unknown camera",
         "lens": first_tag(tags, "ExifIFD:LensModel", "Composite:LensID", "ExifIFD:LensInfo"),
     }
-    if cached := cached_jpeg(root, photo):
-        # LibRaw already applied orientation to the rendered pixels.
-        if preview:
-            entry["fallback"] = {"preview": preview, "rotation": entry["rotation"]}
-        entry.update(preview=cached, rotation=0)
-    return entry
 
 
-def card(photo, entry):
+def card(photo, entry, companions=()):
     digest = photo["sha256"]
     name = escape(photo["filename"])
     preview = entry["preview"]
@@ -630,6 +717,15 @@ def card(photo, entry):
         for key, value in photo["custom"].items()
     )
     taken = escape(photo["taken_at"].replace("T", "  "))
+    downloads = []
+    for record in (photo, *companions):
+        label = "Original"
+        if companions:
+            label = "DNG" if record is photo else "JPG"
+            if record is not photo and Path(record["filename"]).stem.casefold() == digest:
+                label = "Cache JPG"
+        downloads.append(f'<a download href="{quote(record["original"])}" '
+                         f'title="{escape(record["filename"])}">{label} ↓</a>')
 
     return f"""
     <article>
@@ -641,11 +737,11 @@ def card(photo, entry):
       <div class="settings">{settings}</div>
       <div class="custom">{credit}{fields}</div>
       <footer>
-        <a download href="{quote(photo['original'])}">Original ↓</a>
+        {" ".join(downloads)}
         <a href="metadata/{digest}.json">JSON</a>
         <button type="button" class="metadata">Metadata</button>
       </footer>
-      <script type="application/json">{script_json(photo)}</script>
+      <script type="application/json">{script_json([photo, *companions])}</script>
     </article>"""
 
 
@@ -654,14 +750,21 @@ def script_json(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
 
-def sheet_pages(db, split):
-    rows = db.execute("SELECT taken_at, data FROM photos ORDER BY taken_at DESC, sha256")
-    for month, group in itertools.groupby(rows, lambda row: row[0][:7] if split else ""):
+def sheet_pages(db, groups):
+    split = len(groups) > PAGE_SIZE
+    for month, group in itertools.groupby(groups.values(), lambda row: row[0] if split else ""):
         if split and not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
             raise ValueError(f"invalid archive month: {month!r}")
         number = 1
         while batch := list(itertools.islice(group, PAGE_SIZE)):
-            yield month, number, [json.loads(data) for _, data in batch]
+            # Fetch a page at a time, keeping each query below SQLite's parameter limit.
+            records = {}
+            digests = itertools.chain.from_iterable(members for _, members in batch)
+            while keys := list(itertools.islice(digests, PAGE_SIZE)):
+                params = ",".join("?" for _ in keys)
+                rows = db.execute(f"SELECT sha256, data FROM photos WHERE sha256 IN ({params})", keys)
+                records.update((digest, json.loads(data)) for digest, data in rows)
+            yield month, number, [[records[digest] for digest in members] for _, members in batch]
             number += 1
 
 
@@ -693,12 +796,13 @@ class Totals:
     size: int = 0
     unavailable: int = 0
 
-    def add(self, size):
+    def add(self, sizes):
         self.photos += 1
-        if size is None:
-            self.unavailable += 1
-        else:
-            self.size += size
+        for size in sizes:
+            if size is None:
+                self.unavailable += 1
+            else:
+                self.size += size
 
     def display(self):
         return {
@@ -765,27 +869,31 @@ def render_sheet(root, db, theme="classic", mode=None):
     template = Path(__file__).with_name("contact_sheet.html").read_text(encoding="utf-8")
     template = template.replace("{{generated_date}}", date.today().isoformat())
     before, after = template.split("<!-- cards -->")
-    count = db.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+    grouped = sheet_groups(db)
     styles, options, modes = theme_markup(theme, mode)
-    before = before.replace("{{count}}", str(count)).replace("{{theme_options}}", options)
+    before = before.replace("{{count}}", str(len(grouped))).replace("{{theme_options}}", options)
     before = before.replace("{{mode_options}}", modes).replace("{{styles}}", styles)
-    split = count > PAGE_SIZE
     folder = root / "metadata" / "sheets"
     pages = []
     archive_totals = Totals()
     groups = {kind: defaultdict(Totals) for kind in ("camera", "lens", "year", "month")}
     with atomic_file(root / "index.html") as stream:
         stream.write(before.encode())
-        for month, number, photos in sheet_pages(db, split):
-            entries = [sheet_entry(photo, root) for photo in photos]
-            for photo, entry in zip(photos, entries):
-                size = original_size(root, photo["original"])
-                archive_totals.add(size)
-                groups["camera"][entry["camera"]].add(size)
-                groups["lens"][entry["lens"] or "Unknown lens"].add(size)
-                groups["year"][entry["date"][:4]].add(size)
-                groups["month"][entry["date"][:7]].add(size)
-            cards = "".join(card(photo, entry) for photo, entry in zip(photos, entries))
+        for month, number, page in sheet_pages(db, grouped):
+            entries = []
+            articles = []
+            for records in page:
+                photo, *companions = records
+                entry = sheet_entry(photo, root, companions)
+                entries.append(entry)
+                articles.append(card(photo, entry, companions))
+                sizes = [original_size(root, record["original"]) for record in records]
+                archive_totals.add(sizes)
+                groups["camera"][entry["camera"]].add(sizes)
+                groups["lens"][entry["lens"] or "Unknown lens"].add(sizes)
+                groups["year"][entry["date"][:4]].add(sizes)
+                groups["month"][entry["date"][:7]].add(sizes)
+            cards = "".join(articles)
             key = f"{month}-{number}"
             if not pages:
                 stream.write(cards.encode())
