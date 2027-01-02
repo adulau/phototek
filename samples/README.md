@@ -13,6 +13,10 @@ The screenshots show resized previews in all four themes.
 Other screenshots show the [full-screen viewer](viewer.png),
 [metadata view](metadata.png) and [archive statistics](breakdown.png).
 
+The [GitHub Actions workflow](../.github/workflows/tests.yml) caches the DNGs
+outside the checkout and verifies them against [SHA256SUMS](SHA256SUMS)
+on every run.
+
 From the repository root, download the samples into a separate directory.
 Allow about 400 MiB for the samples and temporary archive.
 Use Python 3.11+ and ExifTool as described in the [README](../README.md).
@@ -24,6 +28,10 @@ for file in L1000713.DNG L1001035.DNG L1001082.DNG; do
 done
 python3 -m unittest -v
 ```
+
+To verify a local download on Linux, run
+`(cd "$PHOTOTEK_SAMPLES" && sha256sum --check -) < samples/SHA256SUMS`
+from the repository root.
 
 The test imports the directory, checks that a second run skips all three DNGs,
 forces a reimport and checks that the next run skips them again. It verifies

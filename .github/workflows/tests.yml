@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies and check the runner's Chromium
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
+          python -m pip install playwright==1.66.1
+          exiftool -ver
+          chromium --version
+          python -c "from playwright.sync_api import sync_playwright"
+
+      - name: Cache Leica sample photographs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/phototek-samples
+          key: leica-dng-${{ hashFiles('samples/SHA256SUMS') }}
+
+      - name: Download missing samples and verify all three photographs
+        run: |
+          mkdir -p "$RUNNER_TEMP/phototek-samples"
+          cd "$RUNNER_TEMP/phototek-samples"
+          for file in L1000713.DNG L1001035.DNG L1001082.DNG; do
+            if [ ! -f "$file" ]; then
+              curl -fsSL --retry 3 --max-time 120 "https://foo.be/phototek/sample/$file" -o "$file"
+            fi
+          done
+          sha256sum --check "$GITHUB_WORKSPACE/samples/SHA256SUMS"
+
+      - name: Run the full test suite
+        env:
+          PHOTOTEK_SAMPLES: ${{ runner.temp }}/phototek-samples
+        run: python -m unittest -v
