@@ -479,6 +479,11 @@ to enable the integration tests with the three M11 Monochrom DNGs and
 one M Monochrom (Typ 246) DNG. The PDF rendering tests use Pillow,
 ReportLab and the Poppler command-line tools (`poppler-utils` on Debian).
 
+## Contributing
+
+See [How to contribute](manual/contribute.qmd) for the low-tek approach,
+how to review and test a change, and guidance you can share with an AI agent.
+
 ## License
 
 The Phototek code, templates, tests and documentation are licensed under the
