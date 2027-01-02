@@ -388,19 +388,31 @@ Press **Space** to pause, **←** or **→** to navigate and **Esc** to quit.
 See the [slideshow guide](extensions/README.md) for filters, a screenshot
 and instructions for [adding an extension](extensions/README.md#add-an-extension).
 
+The [PDF extension](extensions/README.md#pdf-contact-sheets) prints a filtered
+selection on A1 to A5 paper. Choose a labelled grid, tilted prints or a
+text-free black sheet. This example makes an A4 sheet with three columns
+and four rows. Add `--no-crop` to preserve the entire frame.
+
+```sh
+python3 -m pip install Pillow reportlab
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/proofs.pdf \
+    --format A4 --per-page 12 --style raw
+```
+
 ## Tests
 
 The [Tests workflow](https://github.com/adulau/phototek/actions/workflows/tests.yml)
 runs on pull requests and pushes to `main`. You can also start it manually
 from GitHub Actions. It runs the full suite on Python 3.11, including the
-Chromium browser tests and all four Leica DNGs. It also plays all four
-cached JPEGs with the system Python and GTK on a virtual Linux display.
+Chromium browser tests and all four Leica DNGs. It also prints the four
+cached JPEGs to PDF and plays them with GTK on a virtual Linux display.
 
 Run `python3 -m unittest -v` for offline tests, including JPEG imports with
 ExifTool. The optional browser test runs when Python Playwright is installed
 and `chromium` is on your PATH. See [the sample instructions](samples/README.md)
 to enable the integration tests with the three M11 Monochrom DNGs and
-one M Monochrom (Typ 246) DNG.
+one M Monochrom (Typ 246) DNG. The PDF rendering tests use Pillow,
+ReportLab and the Poppler command-line tools (`poppler-utils` on Debian).
 
 ## License
 
