@@ -27,7 +27,9 @@ The first example centre-crops the photos. The second inverts the tones.
 
 The [A5 cyanotype step test](cyanotype-steps.pdf) compares 12 strengths
 using the [PDF extension's grayscale curve](../extensions/README.md#cyanotype-negatives).
-To regenerate the test sheet, install Pillow and ReportLab and run
+Use the [mirrored step test](cyanotype-steps-mirrored.pdf) for ink-side-down
+contact printing with printer mirroring off.
+To regenerate both test sheets, install Pillow and ReportLab and run
 `python3 -m samples.cyanotype_steps` from the repository root.
 
 The [GitHub Actions workflow](../.github/workflows/tests.yml) caches the DNGs

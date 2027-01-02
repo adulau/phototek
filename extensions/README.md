@@ -154,8 +154,16 @@ This can make the PDF larger. The raw layout stays text-free. The ordinary
 
 ```sh
 python3 extensions pdf ~/Pictures/Phototek ~/Pictures/cyanotype.pdf \
-    --style raw --landscape --per-page 4 --no-crop --cyanotype
+    --style raw --landscape --per-page 4 --no-crop --cyanotype --mirror
 ```
+
+**Ink-side-down contact printing.** Use `--mirror` with `--cyanotype` to
+flip each page horizontally. The photos and any captions appear reversed
+in the PDF. When you turn the transparency ink-side down against the paper,
+the final print has the intended orientation and frame order. Leave mirroring
+off in the print driver to avoid flipping twice. Omit `--mirror` if the
+printer already mirrors the page. Both automatic and fixed strengths work
+with mirroring.
 
 **Automatic strength** is an image-based starting point. Phototek tries
 strengths from 1.80 down to 1.00 in steps of 0.05. It picks the strongest
@@ -175,11 +183,10 @@ python3 extensions pdf ~/Pictures/Phototek ~/Pictures/cyanotype-fixed.pdf \
 ```
 
 **Test your process.** The photo alone cannot predict how much UV the
-ink and film will block. To choose a strength for your setup, print the
-[A5 step test](../samples/cyanotype-steps.pdf) on your usual film with
-the same printer settings you will use for the negatives. If you place
-the ink side against the paper, mirror the page once in the print driver.
-Phototek preserves the image orientation.
+ink and film will block. Print the [mirrored A5 step test](../samples/cyanotype-steps-mirrored.pdf)
+for `--cyanotype --mirror` or the [standard A5 step test](../samples/cyanotype-steps.pdf)
+for `--cyanotype` alone. Use the same film and printer settings as for your
+negatives.
 
 Expose and wash the test with your usual paper, coating and exposure.
 Once dry, compare the 21 steps in each row. Look for distinct tones from

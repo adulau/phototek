@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Regenerate the printable A5 test sheet with python3 -m samples.cyanotype_steps."""
+"""Regenerate both printable A5 test sheets with python3 -m samples.cyanotype_steps."""
 
 from pathlib import Path
 
@@ -7,14 +7,16 @@ from PIL import Image
 from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 
-from extensions.pdf import cyanotype_negative, pdf_image
+from extensions.pdf import cyanotype_negative, mirror_page, pdf_image
 
 
-def main():
-    output = Path(__file__).with_name("cyanotype-steps.pdf")
+def write_steps(mirror):
+    output = Path(__file__).with_name("cyanotype-steps-mirrored.pdf" if mirror else "cyanotype-steps.pdf")
     pdf = Canvas(str(output), pagesize=(210 * mm, 148 * mm), invariant=1)
-    pdf.setTitle("Phototek | Cyanotype negative strength test")
+    pdf.setTitle("Phototek | Cyanotype negative strength test" + (" (mirrored)" if mirror else ""))
     pdf.setAuthor("Phototek")
+    if mirror:
+        mirror_page(pdf, 210 * mm)
     pdf.setFillGray(0)
     pdf.setFont("Helvetica-Bold", 17)
     pdf.drawString(10 * mm, 133 * mm, "Phototek")
@@ -52,4 +54,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    write_steps(mirror=False)
+    write_steps(mirror=True)

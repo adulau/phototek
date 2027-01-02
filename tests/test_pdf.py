@@ -99,6 +99,7 @@ class PdfSelectionTests(ArchiveFixture):
         for options in (["archive"], ["--format", "A6"], ["--per-page", "0"], ["--limit", "-1"],
                         ["--format", "A5", "--per-page", "25"], ["--style", "bad"], ["--meta", "bad"],
                         ["--negative", "--cyanotype"], ["--cyanotype-strength", "1.5"],
+                        ["--mirror"], ["--negative", "--mirror"],
                         ["--cyanotype", "--cyanotype-strength", "0.9"],
                         ["--cyanotype", "--cyanotype-strength", "3.1"],
                         ["--cyanotype", "--cyanotype-strength", "nan"],
@@ -127,9 +128,9 @@ class PdfPrintTests(ArchiveFixture):
         return subprocess.check_output(["pdftotext", "-layout", self.output, "-"],
                                        text=True, stderr=subprocess.PIPE)
 
-    def pixels(self):
+    def pixels(self, page=1):
         from PIL import Image
-        data = subprocess.check_output(["pdftoppm", "-r", "72", "-singlefile", "-png", self.output],
+        data = subprocess.check_output(["pdftoppm", "-f", str(page), "-r", "72", "-singlefile", "-png", self.output],
                                        stderr=subprocess.PIPE)
         return Image.open(io.BytesIO(data)).convert("RGB")
 
@@ -270,6 +271,42 @@ class PdfPrintTests(ArchiveFixture):
         self.assertIn("1.35", result.stderr)
         self.assertIn("CYANOTYPE", self.text())
         self.assertIn("panorama.jpg", self.text())
+
+    def test_mirror_reflects_the_whole_cyanotype_sheet_on_every_page(self):
+        from PIL import Image
+        # Distinguish all four corners, the other frame and the empty last slot.
+        photo = Image.new("L", (120, 180), 0)
+        photo.paste(80, (60, 0, 120, 90))
+        photo.paste(160, (0, 90, 60, 180))
+        photo.paste(255, (60, 90, 120, 180))
+        photo.save(self.root / "asymmetric.jpg", quality=100)
+        for i in (1, 3):
+            self.add(i, f"{i}.jpg", preview=None, original="asymmetric.jpg")
+        self.add(2, "2.jpg", preview=self.jpeg((120, 180), "gray"))
+
+        def samples(image):
+            return [[image.getpixel((round(image.width * x), round(image.height * y)))
+                     for x in (0.2, 0.3, 0.7, 0.8)] for y in (0.4, 0.6)]
+
+        for style in ("raw", "grid", "rotated"):
+            options = ["--cyanotype", "--style", style, "--landscape", "--per-page", "2"]
+            if style != "raw":
+                options.extend(["--cyanotype-strength", "1.4"])
+            with self.subTest(style=style), redirect_stderr(io.StringIO()):
+                self.assertEqual(self.write(*options), (3, 2))
+                normal = [samples(self.pixels(page)) for page in (1, 2)]
+                self.assertEqual(normal[0][0][0], (255, 255, 255))
+                self.assertEqual(normal[0][1][1], (0, 0, 0))
+                self.assertEqual(self.write(*options, "--mirror"), (3, 2))
+                for page, rows in enumerate(normal, 1):
+                    image = self.pixels(page)
+                    self.assertEqual(samples(image), [row[::-1] for row in rows])
+                    if style != "raw":
+                        # The red mark in the page heading moves to the right too.
+                        red, green, _ = image.getpixel((image.width - 34, 39))
+                        self.assertGreater(red, 2 * green)
+                if style == "raw":
+                    self.assertFalse(self.text().strip())
 
     def test_launcher_rotates_prints_and_inverts_only_the_pixels(self):
         self.add(1, "frame.JPG", preview=None, original="photo.jpg")

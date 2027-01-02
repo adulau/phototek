@@ -47,6 +47,8 @@ def parse_args(argv=None):
                            help="make grayscale negatives with automatic strength per photo")
     parser.add_argument("--cyanotype-strength", type=float, metavar="FACTOR",
                         help="use a fixed strength with --cyanotype (1 to 3, higher is darker)")
+    parser.add_argument("--mirror", action="store_true",
+                        help="flip each cyanotype page horizontally for ink-side-down contact printing")
     parser.add_argument("--title", default="Contact sheet", help="heading printed on each page")
     parser.add_argument("--from", dest="start", type=date.fromisoformat, default=date.min, metavar="YYYY-MM-DD")
     parser.add_argument("--to", dest="end", type=date.fromisoformat, default=date.max, metavar="YYYY-MM-DD")
@@ -65,6 +67,8 @@ def parse_args(argv=None):
         parser.error("--from must be on or before --to")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.mirror and not args.cyanotype:
+        parser.error("--mirror requires --cyanotype")
     if args.cyanotype_strength is not None:
         if not args.cyanotype:
             parser.error("--cyanotype-strength requires --cyanotype")
@@ -327,8 +331,16 @@ def label(pdf, x, y, text, width, size=9, colour=INK, font="Helvetica"):
     pdf.drawString(x, y, text)
 
 
+def mirror_page(pdf, width):
+    """Reflect the whole sheet so frame order and captions read correctly after contact printing."""
+    pdf.translate(width, 0)
+    pdf.scale(-1, 1)
+
+
 def draw_page(pdf, args, size, credit):
     width, height = size
+    if args.mirror:
+        mirror_page(pdf, width)
     if args.style == "raw":
         pdf.setFillGray(0)
         # Cover the last pixel when a renderer rounds the page size up.
