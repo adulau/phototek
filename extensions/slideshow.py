@@ -177,22 +177,36 @@ def group_photos(photos):
         if raw.matches:
             captures[raw.capture].append(raw)
 
+    candidates = defaultdict(list)
     for photo in photos:
         if photo.digest in raws:
             continue
         if owner := raws.get(photo.stem):
             # A cache follows the original's filters, including its capture date.
-            owner.images.extend(photo.images)
+            candidates[owner.digest].append(photo)
             continue
         if not photo.matches:
             continue
         partners = [raw for raw in captures.get(photo.capture, ())
                     if not raw.serial or not photo.serial or raw.serial == photo.serial]
         if len(partners) == 1:
-            partners[0].images.extend(photo.images)
+            candidates[partners[0].digest].append(photo)
         else:
             yield photo
-    yield from (raw for raw in raws.values() if raw.matches)
+
+    for raw in raws.values():
+        if not raw.matches:
+            continue
+        # A DNG without a serial must not bridge two different cameras.
+        # Decide before merging so the directory order cannot pick a winner.
+        members = candidates[raw.digest]
+        serials = {p.serial for p in (raw, *members) if p.serial}
+        for photo in members:
+            if len(serials) <= 1 or (photo.stem == raw.digest and not photo.serial):
+                raw.images.extend(photo.images)
+            elif photo.matches:
+                yield photo
+        yield raw
 
 
 def select_slides(args):

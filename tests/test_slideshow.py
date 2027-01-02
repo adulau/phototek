@@ -170,6 +170,20 @@ class SlideshowTests(unittest.TestCase):
         self.photo(4, "A.JPG", "2025-01-01T10:00:01", tags=camera("M11", "123"))
         self.assertEqual(len(self.select()), 4)
 
+    def test_missing_dng_serial_does_not_join_conflicting_jpegs(self):
+        self.photo(1, "A.DNG", tags={"IFD0:Model": "M11"})
+        self.photo(2, "A.JPG", tags={"IFD0:Model": "M11", "ExifIFD:SerialNumber": "123"})
+        self.photo(3, "A.JPG", tags={"IFD0:Model": "M11", "IFD0:CameraSerialNumber": "456"})
+        slides = self.select()
+        self.assertCountEqual([s.path.stem for s in slides], [f"{i:064x}" for i in (1, 2, 3)])
+        self.assertTrue(all(s.fallback is None for s in slides))
+
+        # With one known serial, both JPEGs can safely supply the same slide.
+        self.photo(3, "A.JPG", tags={"IFD0:Model": "M11", "IFD0:CameraSerialNumber": "123"})
+        slide, = self.select()
+        self.assertEqual(slide.filename, "A.DNG")
+        self.assertIsNotNone(slide.fallback.fallback)
+
     def test_bad_records_and_outside_paths_are_skipped(self):
         self.photo(1, "good.DNG")
         self.photo(2, "missing.DNG", preview=False)
