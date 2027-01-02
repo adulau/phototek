@@ -85,6 +85,9 @@
     <button type="button" aria-haspopup="dialog" data-group="month" title="{{bytes}} bytes">
       Original size<strong>{{size}}</strong><em class="size-note">{{size_note}}</em><span>By month</span>
     </button>
+    <button type="button" aria-haspopup="dialog" aria-controls="storage" title="{{archive_bytes}} bytes">
+      Archive size<strong>{{archive_size}}</strong><em class="size-note">{{archive_note}}</em><span>By folder</span>
+    </button>
     <button type="button" aria-haspopup="dialog" data-group="camera">
       Cameras<strong>{{cameras}}</strong><span>By camera</span>
     </button>
@@ -99,6 +102,23 @@
   </a>
   <span>Generated on <time datetime="{{generated_date}}">{{generated_date}}</time></span>
 </footer>
+<dialog id="storage" aria-labelledby="storage-title">
+  <div class="dialog-heading">
+    <h2 id="storage-title">Archive size</h2>
+    <button autofocus>Close</button>
+  </div>
+  <table>
+    <caption>File sizes on {{generated_date}}. Each folder includes its subfolders.
+      <em class="size-note">{{archive_note}}</em>
+    </caption>
+    <thead><tr><th scope="col">Location</th><th scope="col">Size</th><th scope="col">Bytes</th></tr></thead>
+    <tbody>
+      {{folder_rows}}
+      <tr><th scope="row">Root files</th><td>{{root_size}}</td><td>{{root_bytes}}</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">All files</th><td>{{archive_size}}</td><td>{{archive_bytes}}</td></tr></tfoot>
+  </table>
+</dialog>
 <dialog id="breakdown" aria-labelledby="breakdown-title">
   <div class="dialog-heading">
     <h2 id="breakdown-title">Archive statistics</h2>
@@ -317,6 +337,12 @@
   form.querySelector(".filters").hidden = false;
   filterPhotos();
 
+  const storage = document.getElementById("storage");
+  storage.querySelector("button").onclick = () => storage.close();
+  document.querySelector('[aria-controls="storage"]').onclick = () => {
+    storage.showModal();
+    storage.scrollTop = 0;
+  };
   const breakdown = document.getElementById("breakdown");
   const groupButtons = breakdown.querySelectorAll("[data-group]");
   function filterFromStatistics(group, value) {

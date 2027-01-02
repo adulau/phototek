@@ -290,7 +290,24 @@ These controls use JavaScript and work offline. Keep `metadata/sheets/` with
 
 ### Explore archive statistics
 
-Click any footer total to open the [statistics table](samples/breakdown.png).
+The footer shows two sizes for the entire archive, even when filters are active.
+Hover over either total for the exact byte count.
+
+- **Original size** adds up the archived photographs. A DNG/JPEG pair counts
+  as one photo and contributes the bytes of both files.
+- **Archive size** adds up all regular files in the archive directory,
+  including originals, previews, cached JPEGs, metadata, SQLite, the contact
+  sheet and any other files you keep there. Click it for a
+  [breakdown by top-level folder](samples/archive-size.png). **Root files**
+  includes `index.html` and any other files directly inside the archive.
+
+Phototek measures file sizes each time it generates the sheet. It skips
+symbolic links and flags files or folders it cannot measure. Filesystem
+allocation and compression can make disk usage differ from these totals.
+After making changes outside Phototek, refresh the figures with
+`python3 phototek.py --rebuild ~/Pictures/Phototek`.
+
+Click any other footer total to open the [photo statistics table](samples/breakdown.png).
 Choose **Camera**, **Lens**, **Year** or **Month** to see how many photos are in
 each group and how much space their originals use. Each month has a single row,
 even when it spans several pages. The table covers the whole archive.
@@ -301,12 +318,9 @@ agrees with the row. Year and month rows fill in both date fields. Choose
 **All photos** to clear the filters, or press **Esc** or **Close** to return
 to the same page with your filters intact.
 
-The footer and breakdowns count a pair as one photo and include the sizes
-of both archived files. Generated previews and caches do not add to the
-original size. The footer counts distinct known cameras and lenses by name.
+The footer counts distinct known cameras and lenses by name.
 The table also includes photos with unknown equipment so the counts add
-up. Hover over **Original size** for the exact byte count. Missing files
-are flagged alongside the size totals.
+up. Missing originals are flagged alongside the size totals.
 
 ### Photographer, license and lens
 
