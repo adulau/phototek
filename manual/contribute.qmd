@@ -1,0 +1,31 @@
+# How to contribute {#sec-contribute}
+
+Phototek is entirely open source. You are welcome to contribute whether or not you call yourself an artist. You might clarify a step in the cyanotype instructions, fix a problem with a camera I have never used or write a new extension.
+
+If something goes wrong, [open an issue](https://github.com/adulau/phototek/issues/new) and tell me what you tried, what you expected and what you saw. If the photograph is private, try to reproduce the problem with one of the [sample images](https://foo.be/phototek/sample/).
+
+## Keep it low-tek
+
+My guiding principle is to keep Phototek easy to run on your own computer, offline and with as few dependencies as possible. Start with Python’s standard library.
+
+Suppose you need wall labels for an exhibition. A small [extension](https://github.com/adulau/phototek/blob/main/extensions/README.md#add-an-extension) could read the titles and credits from the archive and write a sheet of labels elsewhere. Leave the originals and their records untouched. If the extension needs an extra library, only the people making labels should have to install it.
+
+## Review and test your work
+
+I welcome contributions made with or without AI assistance. Either way, **review and test the change yourself** before submitting it. For the labels, print a sheet. Check that the accents in an artist’s name survive printing and see what happens when a title is missing. For a change to this book, follow the revised instructions from the beginning.
+
+For code, run `python3 -m unittest -v` from the repository root. In your [pull request](https://github.com/adulau/phototek/pulls), explain what you changed, how you tested it and what you could not check.
+
+## A note for your agent
+
+If you use an AI agent, give it this chapter and ask it to follow these instructions.
+
+*Keep the change small and explain any new dependency. Use a test archive. Show me the changes, the tests you ran and how I can check the result myself. Flag any material whose origin or licence is unclear.*
+
+## The rights you keep
+
+From your first correction or extension, you are a Phototek contributor. There is no contributor licence agreement (CLA) to sign. You keep your copyright and license your code or text under the [GNU Affero General Public License, version 3 only](https://github.com/adulau/phototek/blob/main/LICENSE) (`AGPL-3.0-only`). Photographs retain their own licences.
+
+Check that any code or text you reuse is compatible with the AGPL. For AI-assisted work, check the tool’s terms for its output and the licences of any material it suggests. Leave out anything you cannot verify.
+
+I want the same independence for the people who build Phototek as for the artists who use it.
