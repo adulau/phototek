@@ -14,7 +14,9 @@ The screenshots show resized camera previews. [Recreate this sheet](samples/READ
 
 Use Python 3.11 or newer and [ExifTool](https://exiftool.org/) on your PATH.
 On Debian or Ubuntu, install `libimage-exiftool-perl`. On macOS, run
-`brew install exiftool`. No Python packages are required.
+`brew install exiftool`. Basic imports use only the Python standard library.
+For [high-quality JPEGs from DNGs](#high-quality-jpeg-cache), also install
+`rawpy` and `Pillow` in the Python environment that runs Phototek.
 
 Keep `phototek.py`, `contact_sheet.html` and the `themes/` directory together.
 Choose a dedicated output directory separate from the input. Phototek creates
@@ -33,6 +35,49 @@ Open `~/Pictures/Phototek/index.html` in a browser. Click a photo to open the
 [full-screen viewer](samples/viewer.png), **Original** for the archived file, **JSON** for its sidecar or
 **Metadata** for the full record. The sheet uses relative links and needs no
 server. You can move the archive as a unit.
+
+### High-quality JPEG cache
+
+Phototek **automatically renders Leica M Monochrom (Typ 246) DNGs** after
+import. Other cameras keep their embedded previews unless you request a
+render. The contact sheet, full-screen viewer and slideshow automatically
+prefer a cached JPEG. The original download always points to the archived file.
+
+Install the optional renderer and fill in the cache for an existing archive
+without reconnecting the card.
+
+```sh
+python3 -m pip install rawpy Pillow
+python3 phototek.py --jpeg-cache ~/Pictures/Phototek --camera 246
+```
+
+Omit `--camera` to render all archived DNGs. The filter matches part of a
+camera model, ignoring case. Phototek verifies the archived DNG's SHA-256,
+develops its raw pixels with LibRaw, applies orientation and resizes without
+enlarging. The default is **3840 pixels on the longest edge at quality 92**.
+The result can differ in tone from the camera's own JPEG. Standalone JPEG
+originals already have a full-resolution version and stay unchanged.
+
+Use `--jpeg-size 0` for full resolution or choose a positive pixel limit.
+`--jpeg-quality` accepts 1 through 100. Changing these settings regenerates
+the selected JPEGs. Use `--force` to repeat a render with the same settings.
+
+```sh
+python3 phototek.py --jpeg-cache ~/Pictures/Phototek --camera 246 \
+    --jpeg-size 4096 --jpeg-quality 95 --force
+```
+
+The cache command refreshes the sheet and skips matching renders on the
+next run. You can interrupt it and rerun the same command without `--force`.
+Regular imports reuse existing renders, including custom sizes, and fill in
+missing Typ 246 renders even for previously imported files on the card.
+Use `--no-jpeg-cache` during import to defer rendering.
+
+If the renderer is unavailable or a DNG cannot be developed, the import
+keeps its checkpoint and reports the problem. The sheet and slideshow can
+still use the embedded preview. You can delete `jpeg-cache/` and regenerate
+it from the originals. A plain `--rebuild` refreshes the sheet without
+developing any DNGs.
 
 ### Follow import progress
 
@@ -272,7 +317,13 @@ for additional lens details, including manufacturer and lens specifications.
   maker notes. Binary payloads stay in the original. Keep this data private
   if it includes GPS coordinates or camera serial numbers.
 - For DNGs, Phototek extracts the embedded JPEG to `previews/<sha256>.jpg`.
-  DNGs without an embedded JPEG still have a card and an original link.
+  On the Typ 246 it prefers the larger Leica preview over the thumbnail.
+  A DNG can have a rendered JPEG even if it has no embedded preview.
+- The [JPEG cache](#high-quality-jpeg-cache) stores rendered copies with
+  photographer and license credits in `jpeg-cache/<sha256>.jpg`. The
+  `jpeg_cache` object in JSON and SQLite records the relative path, dimensions,
+  byte count, quality and requested size limit. Open **Metadata** on the
+  contact sheet to see details of the cached file.
 - For JPEGs, the sheet loads the full-resolution archive file as you scroll.
   If you add missing credits, Phototek writes a separate full-resolution JPEG
   under `previews/` with the added metadata and no image recompression. ExifTool
@@ -317,20 +368,21 @@ and instructions for [adding an extension](extensions/README.md#add-an-extension
 The [Tests workflow](https://github.com/adulau/phototek/actions/workflows/tests.yml)
 runs on pull requests and pushes to `main`. You can also start it manually
 from GitHub Actions. It runs the full suite on Python 3.11, including the
-Chromium browser tests and the three Leica DNGs. It also plays the three
-photos with the system Python and GTK on a virtual Linux display.
+Chromium browser tests and all four Leica DNGs. It also plays all four
+cached JPEGs with the system Python and GTK on a virtual Linux display.
 
 Run `python3 -m unittest -v` for offline tests, including JPEG imports with
 ExifTool. The optional browser test runs when Python Playwright is installed
 and `chromium` is on your PATH. See [the sample instructions](samples/README.md)
-to enable the integration test with the three Leica M11 Monochrom DNGs.
+to enable the integration tests with the three M11 Monochrom DNGs and
+one M Monochrom (Typ 246) DNG.
 
 ## License
 
 The Phototek code, templates, tests and documentation are licensed under the
 [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
 
-The three sample photographs, including their previews in the screenshots,
+The four sample photographs, including their previews in the screenshots,
 are © Alexandre Dulaunoy and licensed under
 [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
 Importing a photograph does not change its license.

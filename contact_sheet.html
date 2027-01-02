@@ -381,6 +381,26 @@
   let index = 0;
   let ownsFullscreen = false;
 
+  function showPreview(img, source) {
+    img.classList.toggle("portrait", Math.abs(source.rotation) === 90);
+    img.style.transform = "rotate(" + source.rotation + "deg)";
+    img.src = source.preview;
+  }
+
+  // The regenerable cache can disappear after this static page was built.
+  function tryFallback(img, entry) {
+    if (!entry?.fallback || img.getAttribute("src") !== entry.preview) return false;
+    showPreview(img, entry.fallback);
+    return true;
+  }
+
+  main.addEventListener("error", event => {
+    const img = event.target;
+    const card = img.closest("article");
+    const entry = current.entries[Array.from(main.children).indexOf(card)];
+    if (tryFallback(img, entry)) img.closest("a").href = entry.fallback.preview;
+  }, true);
+
   function viewPhoto(i) {
     if (i < 0 || i >= photos.length) return;
     index = i;
@@ -394,9 +414,7 @@
     previewError.hidden = true;
     image.hidden = false;
     image.alt = photo.filename;
-    image.classList.toggle("portrait", Math.abs(photo.rotation) === 90);
-    image.style.transform = "rotate(" + photo.rotation + "deg)";
-    image.src = photo.preview;
+    showPreview(image, photo);
   }
 
   main.addEventListener("click", event => {
@@ -418,6 +436,7 @@
     }
   });
   image.onerror = () => {
+    if (tryFallback(image, photos[index])) return;
     image.hidden = true;
     previewError.hidden = false;
   };
@@ -500,6 +519,13 @@
     addSection("Archive", [
       ["Original", photo.original], ["Date source", photo.date_source || ""], ["SHA-256", photo.sha256]
     ]);
+    const cache = photo.jpeg_cache;
+    if (cache && cache.path === entry.preview) {
+      addSection("JPEG cache", [
+        ["File", cache.path], ["Dimensions", cache.width + " × " + cache.height + " px"],
+        ["Quality", cache.quality], ["Bytes", cache.bytes]
+      ]);
+    }
     const groups = new Map();
     for (const [key, value] of Object.entries(photo.tags)) {
       const [group, ...parts] = key.split(":");

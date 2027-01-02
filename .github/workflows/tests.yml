@@ -27,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libimage-exiftool-perl \
             python3-gi gir1.2-gtk-3.0 xvfb xauth
-          python -m pip install playwright==1.66.1
+          python -m pip install playwright==1.66.1 rawpy==0.28.0 Pillow==13.1.0
           exiftool -ver
           chromium --version
           python -c "from playwright.sync_api import sync_playwright"
@@ -38,15 +38,15 @@ jobs:
           path: ${{ runner.temp }}/phototek-samples
           key: leica-dng-${{ hashFiles('samples/SHA256SUMS') }}
 
-      - name: Download missing samples and verify all three photographs
+      - name: Download missing samples and verify all four photographs
         run: |
           mkdir -p "$RUNNER_TEMP/phototek-samples"
           cd "$RUNNER_TEMP/phototek-samples"
-          for file in L1000713.DNG L1001035.DNG L1001082.DNG; do
+          while read -r checksum file; do
             if [ ! -f "$file" ]; then
               curl -fsSL --retry 3 --max-time 120 "https://foo.be/phototek/sample/$file" -o "$file"
             fi
-          done
+          done < "$GITHUB_WORKSPACE/samples/SHA256SUMS"
           sha256sum --check "$GITHUB_WORKSPACE/samples/SHA256SUMS"
 
       - name: Run the full test suite
@@ -54,9 +54,11 @@ jobs:
           PHOTOTEK_SAMPLES: ${{ runner.temp }}/phototek-samples
         run: python -m unittest -v
 
-      - name: Play the Leica slideshow on a virtual Linux display
+      - name: Play the rendered Leica JPEGs on a virtual Linux display
         run: |
           python phototek.py "$RUNNER_TEMP/phototek-samples" "$RUNNER_TEMP/slideshow"
-          test "$(python extensions slideshow "$RUNNER_TEMP/slideshow" --list | wc -l)" -eq 3
+          python phototek.py --jpeg-cache "$RUNNER_TEMP/slideshow"
+          mv "$RUNNER_TEMP/slideshow/previews" "$RUNNER_TEMP/embedded-previews"
+          test "$(python extensions slideshow "$RUNNER_TEMP/slideshow" --list | wc -l)" -eq 4
           timeout 20s xvfb-run -a /usr/bin/python3 extensions slideshow "$RUNNER_TEMP/slideshow" \
             --once --interval 0.2 --captions

@@ -70,9 +70,11 @@ first 50 photos after ordering. Set `--interval` in seconds (0.1 to 86400)
 and use `--once` to exit after one pass. Run
 `python3 extensions slideshow --help` for all options.
 
-The slideshow reads the selection once at startup. It uses the JPEG
-preview when present, falling back to the original for JPEG photographs.
-It reports missing previews for DNGs and skips them. Listing checks paths
+The slideshow reads the selection once at startup. It prefers a
+[rendered JPEG](../README.md#high-quality-jpeg-cache) and falls back to the
+embedded preview. No raw decoder is needed for playback. For standalone
+JPEGs it uses the credited copy or the original. It skips DNGs without
+either kind of preview. Listing checks paths
 without decoding photos. Playback loads one image at a time and skips
 unreadable images. Restart the show to pick up new imports.
 
@@ -91,8 +93,11 @@ The [archive format](../README.md#how-the-archive-works) is the interface.
 Each JSON record has a `sha256` matching its filename stem, an ISO
 `taken_at`, the source `filename`, a relative `original` path, `author`,
 `license`, `custom` fields and ExifTool `tags`. Resolve image paths relative
-to the archive and check that they stay within it. A JPEG preview, if
-available, lives at `previews/<sha256>.jpg`. You can ignore
+to the archive and check that they stay within it. When present,
+`jpeg_cache.path` points to `jpeg-cache/<sha256>.jpg`. Verify the file
+exists and matches `jpeg_cache.bytes` before using it. These pixels are
+already upright. Do not apply the original EXIF orientation again.
+The embedded preview lives at `previews/<sha256>.jpg`. You can ignore
 `metadata/cache.sqlite3`, `metadata/sheets/` and `index.html`.
 
 See [slideshow.py](slideshow.py) for a working example. You can also copy

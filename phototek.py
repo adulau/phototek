@@ -4,6 +4,7 @@
 
 import argparse
 import hashlib
+import io
 import itertools
 import json
 import math
@@ -130,8 +131,11 @@ def extract_preview(source, photo, target):
                 stream.write(exiftool(source, "-m", *options, "-o", "-"))
         return
 
-    for tag in ("JpgFromRaw", "PreviewImage", "ThumbnailImage"):
-        if any(key.endswith(":" + tag) for key in photo["tags"]):
+    # On a Typ 246 the unqualified PreviewImage is just the 160 x 120 thumbnail.
+    for tag in ("JpgFromRaw", "Leica:PreviewImage", "PreviewImage", "ThumbnailImage"):
+        available = (first_tag(photo["tags"], tag) if ":" in tag else
+                     any(key.endswith(":" + tag) for key in photo["tags"]))
+        if available:
             data = exiftool(source, "-b", "-" + tag)
             if data.startswith(b"\xff\xd8\xff"):
                 options = credit_options(photo["author"], photo["license"])
@@ -184,6 +188,11 @@ def read_sidecar(path):
     return photo
 
 
+def write_sidecar(path, photo):
+    with atomic_file(path) as stream:
+        stream.write(json.dumps(photo, ensure_ascii=False, indent=2).encode())
+
+
 def original_path(root, original):
     dest = root / original
     if not dest.resolve().is_relative_to(root):
@@ -220,12 +229,13 @@ def import_photo(source, root, custom, author, license_text, force=False):
     for key, fallback in (("author", author), ("license", license_text)):
         if not photo[key] and fallback:
             photo[key] = fallback
+            # A previously rendered JPEG would still carry the old credits.
+            photo.pop("jpeg_cache", None)
             updated = True
     if updated or not preview.exists():
         extract_preview(dest, photo, preview)
     if updated:
-        with atomic_file(sidecar) as stream:
-            stream.write(json.dumps(photo, ensure_ascii=False, indent=2).encode())
+        write_sidecar(sidecar, photo)
     return photo
 
 
@@ -253,7 +263,7 @@ def output_stamp(root, digest, original):
     return (file_stamp(dest.stat()), file_stamp(sidecar.stat()), preview_stamp)
 
 
-def already_imported(db, root, key, stamp, author, license_text):
+def imported_digest(db, root, key, stamp, author, license_text):
     row = db.execute("""
         SELECT sha256, original, original_stamp, sidecar_stamp, preview_stamp
         FROM imports JOIN photos USING (sha256)
@@ -261,12 +271,14 @@ def already_imported(db, root, key, stamp, author, license_text):
           AND (has_author OR ?) AND (has_license OR ?)
     """, (key, stamp, not author, not license_text)).fetchone()
     if not row:
-        return False
+        return None
     digest, original, *saved = row
     try:
-        return output_stamp(root, digest, original) == tuple(saved)
+        if output_stamp(root, digest, original) == tuple(saved):
+            return digest
     except FileNotFoundError:
-        return False
+        pass
+    return None
 
 
 @dataclass
@@ -341,7 +353,7 @@ def import_error(db, progress, key, path, error):
     print(f"{path}: {error}", file=sys.stderr)
 
 
-def pending_imports(db, source, root, author, license_text, force, progress):
+def pending_imports(db, source, root, author, license_text, force, progress, dngs):
     for path in source.rglob("*"):
         if path.suffix.lower() not in FILE_TYPES:
             continue
@@ -355,7 +367,10 @@ def pending_imports(db, source, root, author, license_text, force, progress):
                 progress.total -= 1
                 continue
             stamp = file_stamp(info)
-            if not force and already_imported(db, root, key, stamp, author, license_text):
+            digest = None if force else imported_digest(db, root, key, stamp, author, license_text)
+            if digest:
+                if path.suffix.lower() == ".dng":
+                    dngs.add(digest)
                 progress.skipped += 1
                 continue
         except (OSError, ValueError, KeyError) as error:
@@ -365,7 +380,8 @@ def pending_imports(db, source, root, author, license_text, force, progress):
 
 
 def import_directory(db, source, root, custom, author, license_text, force, progress):
-    files = pending_imports(db, source, root, author, license_text, force, progress)
+    dngs = set()
+    files = pending_imports(db, source, root, author, license_text, force, progress, dngs)
     if progress.enabled:
         # Count only pending work towards the ETA. Keep streaming when the bar is off.
         progress.update()
@@ -394,12 +410,161 @@ def import_directory(db, source, root, custom, author, license_text, force, prog
                  has_author, has_license) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, (key, stamp, photo["sha256"], *outputs, bool(photo["author"]), bool(photo["license"])))
         progress.processed += 1
+        if photo["tags"].get("File:FileType") == "DNG":
+            dngs.add(photo["sha256"])
         if not outputs[2] and photo["tags"].get("File:FileType") != "JPEG":
             progress.newline()
             print(f"{path}: no embedded JPEG", file=sys.stderr)
         if not (progress.enabled and sys.stderr.isatty() and sys.stdout.isatty()):
             print(f"{path} -> {photo['original']}")
         progress.update(refresh=progress.processed == 1 or progress.done == progress.total)
+    return dngs
+
+
+@dataclass(frozen=True)
+class JpegCache:
+    max_size: int = 3840
+    quality: int = 92
+    camera: str = ""
+
+
+def camera_models(tags):
+    keys = ("IFD0:Model", "IFD0:UniqueCameraModel", "XMP-tiff:Model")
+    return " ".join(str(tags.get(key, "")) for key in keys).casefold().strip()
+
+
+def is_typ_246(tags):
+    models = camera_models(tags)
+    if not re.search(r"(?<!\d)246(?!\d)", models):
+        return False
+    return ("leica" in str(tags.get("IFD0:Make", "")).casefold()
+            or "leica" in models or "monochrom" in models)
+
+
+def cached_jpeg(root, photo):
+    """Only serve complete files at the expected archive-relative path."""
+    cache = photo.get("jpeg_cache")
+    if not isinstance(cache, dict):
+        return None
+    relative = f"jpeg-cache/{photo['sha256']}.jpg"
+    path = root / relative
+    if cache.get("path") != relative or path.parent.is_symlink():
+        return None
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if stat.S_ISREG(info.st_mode) and info.st_size and info.st_size == cache.get("bytes"):
+        return relative
+    return None
+
+
+def render_jpeg(source, photo, settings):
+    """Develop the full raw image, including camera orientation, before resizing."""
+    import rawpy
+    from PIL import Image
+
+    try:
+        with rawpy.imread(str(source)) as raw:
+            pixels = raw.postprocess(use_camera_wb=True, auto_bright_thr=0.005)
+    except rawpy.LibRawError as error:
+        raise ValueError(f"cannot decode DNG: {error}") from error
+
+    # LibRaw returns H x W x 1 for Leica Monochrom sensors and H x W x 3 for RGB.
+    if pixels.ndim == 3 and pixels.shape[2] == 1:
+        pixels = pixels[:, :, 0]
+    with Image.fromarray(pixels) as image:
+        if settings.max_size:
+            image.thumbnail((settings.max_size, settings.max_size), Image.Resampling.LANCZOS)
+        buffer = io.BytesIO()
+        image.save(buffer, "JPEG", quality=settings.quality, subsampling=0)
+        data = buffer.getvalue()
+        width, height = image.size
+    options = credit_options(photo["author"], photo["license"])
+    if options:
+        data = exiftool("-", *options, "-o", "-", data=data)
+    return data, width, height
+
+
+def cache_dng(db, root, sidecar, settings):
+    old_stamp = file_stamp(sidecar.stat())
+    photo = read_sidecar(sidecar)
+    digest = photo["sha256"]
+    source = original_path(root, photo["original"])
+    if not source.is_file() or source.suffix.lower() != ".dng":
+        raise ValueError(f"missing archived DNG: {source}")
+    if sha256(source) != digest:
+        raise ValueError(f"archived original failed SHA-256 verification: {source}")
+    data, width, height = render_jpeg(source, photo, settings)
+    if not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9"):
+        raise ValueError("incomplete rendered JPEG")
+    relative = f"jpeg-cache/{digest}.jpg"
+    record = {
+        "path": relative, "width": width, "height": height, "bytes": len(data),
+        "max_size": settings.max_size, "quality": settings.quality,
+    }
+    if file_stamp(sidecar.stat()) != old_stamp:
+        raise ValueError("metadata changed while rendering, retry this photo")
+    with atomic_file(root / relative) as stream:
+        stream.write(data)
+    if photo.get("jpeg_cache") != record:
+        photo["jpeg_cache"] = record
+        write_sidecar(sidecar, photo)
+        with db:
+            cache_photo(db, photo)
+            # A cache-only change must not force a full card import next time.
+            db.execute("UPDATE imports SET sidecar_stamp = ? WHERE sha256 = ? AND sidecar_stamp = ?",
+                       (file_stamp(sidecar.stat()), digest, old_stamp))
+
+
+def build_jpeg_cache(db, root, settings, force, progress, imported=None):
+    folder = root / "jpeg-cache"
+    pending = []
+    # Include resumed imports so a missing cache can be filled without rereading the card.
+    if imported is None:
+        rows = db.execute("SELECT data FROM photos ORDER BY taken_at, sha256")
+    else:
+        rows = (db.execute("SELECT data FROM photos WHERE sha256 = ?", (digest,)).fetchone()
+                for digest in sorted(imported))
+    for data, in rows:
+        photo = json.loads(data)
+        tags = photo["tags"]
+        if tags.get("File:FileType") != "DNG":
+            continue
+        if imported is not None and not is_typ_246(tags):
+            continue
+        if settings.camera and settings.camera.casefold() not in camera_models(tags):
+            continue
+        progress.total += 1
+        if not force and cached_jpeg(root, photo):
+            cache = photo["jpeg_cache"]
+            if imported is not None or (cache.get("max_size") == settings.max_size
+                                        and cache.get("quality") == settings.quality):
+                progress.skipped += 1
+                continue
+        pending.append((photo["sha256"], photo["filename"]))
+    if not pending:
+        return
+    if folder.is_symlink():
+        raise ValueError(f"refusing to write through a symlink: {folder}")
+    folder.mkdir(exist_ok=True)
+    db.execute("CREATE INDEX IF NOT EXISTS imports_sha256 ON imports(sha256)")
+    if progress.enabled:
+        print("Rendering JPEG cache...", file=sys.stderr)
+    progress.started = monotonic()
+    progress.update(refresh=True)
+    for digest, filename in pending:
+        try:
+            cache_dng(db, root, root / "metadata" / f"{digest}.json", settings)
+        except ImportError as error:
+            raise ValueError("install the JPEG renderer with python3 -m pip install rawpy Pillow") from error
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            progress.failures += 1
+            progress.newline()
+            print(f"{filename}: JPEG cache failed: {error}", file=sys.stderr)
+        else:
+            progress.processed += 1
+        progress.update(refresh=progress.done == progress.total)
 
 
 def sheet_entry(photo, root):
@@ -411,7 +576,7 @@ def sheet_entry(photo, root):
         preview = quote(photo["original"]) if jpeg else ""
     # Standalone JPEGs retain EXIF orientation, which the browser applies.
     orientation = 1 if jpeg else tags.get("IFD0:Orientation", 1)
-    return {
+    entry = {
         "filename": photo["filename"],
         "preview": preview,
         "rotation": {3: 180, 6: 90, 8: -90}.get(orientation, 0),
@@ -419,6 +584,12 @@ def sheet_entry(photo, root):
         "camera": first_tag(tags, "IFD0:Model", "IFD0:Make") or "Unknown camera",
         "lens": first_tag(tags, "ExifIFD:LensModel", "Composite:LensID", "ExifIFD:LensInfo"),
     }
+    if cached := cached_jpeg(root, photo):
+        # LibRaw already applied orientation to the rendered pixels.
+        if preview:
+            entry["fallback"] = {"preview": preview, "rotation": entry["rotation"]}
+        entry.update(preview=cached, rotation=0)
+    return entry
 
 
 def card(photo, entry):
@@ -633,14 +804,16 @@ def render_sheet(root, db, theme="classic", mode=None):
 
 
 def archive(source, root, custom, author="", license_text="", theme="classic", mode=None, force=False,
-            progress=None):
+            progress=None, jpeg_cache=None, auto_cache=True):
     root = root.resolve()
     if source is not None:
+        if jpeg_cache:
+            raise ValueError("use --jpeg-cache with an archive directory only")
         source = source.resolve()
         if not source.is_dir() or root.is_relative_to(source) or source.is_relative_to(root):
             raise ValueError("use an existing input directory and a separate output directory")
-        if not shutil.which("exiftool"):
-            raise ValueError("install ExifTool and put exiftool on PATH")
+    if (source is not None or jpeg_cache) and not shutil.which("exiftool"):
+        raise ValueError("install ExifTool and put exiftool on PATH")
     index = root / "index.html"
     if index.exists():
         with index.open("rb") as stream:
@@ -669,13 +842,32 @@ def archive(source, root, custom, author="", license_text="", theme="classic", m
                     cache_photo(db, read_sidecar(sidecar))
         if source is not None:
             try:
-                import_directory(db, source, root, custom, author, license_text, force, status)
+                dngs = import_directory(db, source, root, custom, author, license_text, force, status)
             finally:
                 status.newline()
-            if status.enabled:
-                print("Building contact sheet...", file=sys.stderr)
+            if auto_cache and dngs:
+                # Import checkpoints are durable before optional raw development starts.
+                rendering = ImportProgress(status.enabled)
+                try:
+                    build_jpeg_cache(db, root, JpegCache(), False, rendering, imported=dngs)
+                except (ValueError, OSError) as error:
+                    rendering.newline()
+                    print(f"JPEG cache unavailable: {error}", file=sys.stderr)
+                finally:
+                    rendering.newline()
+                if rendering.processed or rendering.failures:
+                    print(f"JPEG cache rendered {rendering.processed}, failed {rendering.failures}.", file=sys.stderr)
+        elif jpeg_cache:
+            try:
+                build_jpeg_cache(db, root, jpeg_cache, force, status)
+            finally:
+                status.newline()
+        if status.enabled and (source is not None or jpeg_cache):
+            print("Building contact sheet...", file=sys.stderr)
         render_sheet(root, db, theme, mode)
-    if source is not None:
+    if jpeg_cache:
+        print(f"Rendered {status.processed}, skipped {status.skipped} cached, failed {status.failures}.")
+    elif source is not None:
         print(f"Processed {status.processed}, skipped {status.skipped} unchanged, failed {status.failures}.")
     return int(bool(status.failures))
 
@@ -692,9 +884,17 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("input", type=Path, nargs="?", help="camera card or input directory")
     source.add_argument("--rebuild", action="store_true", help="refresh cache and sheet from JSON")
+    source.add_argument("--jpeg-cache", action="store_true",
+                        help="render high-quality JPEGs from archived DNGs and refresh the sheet")
+    parser.add_argument("--no-jpeg-cache", action="store_true",
+                        help="skip automatic Leica Typ 246 rendering during import")
     parser.add_argument("output", type=Path, help="dedicated photo archive directory")
     parser.add_argument("--force", "--force-reimport", action="store_true",
-                        help="recheck all files and refresh tags and previews (default: skip unchanged files)")
+                        help="recheck all imports or regenerate selected cached JPEGs")
+    cache = parser.add_argument_group("JPEG cache options")
+    cache.add_argument("--jpeg-size", type=int, help="longest edge in pixels (default: 3840, 0 for full resolution)")
+    cache.add_argument("--jpeg-quality", type=int, help="JPEG quality from 1 to 100 (default: 92)")
+    cache.add_argument("--camera", help="only render camera models containing this text")
     parser.add_argument("--progress", action=argparse.BooleanOptionalAction,
                         help="show file counts and estimated time remaining (default: on for terminals)")
     themes = theme_names()
@@ -710,11 +910,24 @@ def main():
     args = parser.parse_args()
     if args.rebuild and args.force:
         parser.error("--force requires an input directory")
-    if args.rebuild and (args.meta or args.author or args.license):
+    if not args.input and (args.meta or args.author or args.license):
         parser.error("metadata options require an input directory")
+    if not args.input and args.no_jpeg_cache:
+        parser.error("--no-jpeg-cache requires an input directory")
+    settings = None
+    if args.jpeg_cache:
+        if args.jpeg_size is not None and args.jpeg_size < 0:
+            parser.error("--jpeg-size must be zero or positive")
+        if args.jpeg_quality is not None and not 1 <= args.jpeg_quality <= 100:
+            parser.error("--jpeg-quality must be between 1 and 100")
+        settings = JpegCache(args.jpeg_size if args.jpeg_size is not None else JpegCache.max_size,
+                             args.jpeg_quality or JpegCache.quality, args.camera or "")
+    elif any(value is not None for value in (args.jpeg_size, args.jpeg_quality, args.camera)):
+        parser.error("--jpeg-size, --jpeg-quality and --camera require --jpeg-cache")
     try:
         return archive(args.input, args.output, dict(args.meta), args.author, args.license,
-                       theme=args.theme, mode=args.mode, force=args.force, progress=args.progress)
+                       theme=args.theme, mode=args.mode, force=args.force, progress=args.progress,
+                       jpeg_cache=settings, auto_cache=not args.no_jpeg_cache)
     except (OSError, ValueError, KeyError, sqlite3.Error) as error:
         parser.exit(1, f"phototek: {error}\n")
 

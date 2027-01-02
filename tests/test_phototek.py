@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from datetime import datetime
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -332,11 +333,14 @@ class ArchiveTests(unittest.TestCase):
 class LeicaTests(unittest.TestCase):
     def test_real_dngs(self):
         samples = Path(os.environ["PHOTOTEK_SAMPLES"]).resolve()
+        typ246 = "3f33b6f675aa8299_L1000228.DNG"
         expected = {
             "L1000713.DNG": "2026/11/21",
             "L1001035.DNG": "2026/12/28",
             "L1001082.DNG": "2026/12/29",
+            typ246: "2016/05/14",
         }
+        count = len(expected)
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "archive"
             hashes = {name: phototek.sha256(samples / name) for name in expected}
@@ -344,14 +348,15 @@ class LeicaTests(unittest.TestCase):
                 sys.executable, phototek.__file__, samples, output, "--meta", "set=Leica",
                 "--author", "Alexandre Dulaunoy", "--license", "CC BY-SA 4.0",
             ]
-            for options, skipped in [([], 0), ([], 3), (["--force"], 0), ([], 3)]:
+            for options, skipped in [([], 0), ([], count), (["--force"], 0), ([], count)]:
                 result = subprocess.run([*command, *options], check=True, capture_output=True, text=True)
-                self.assertIn(f"Processed {3 - skipped}, skipped {skipped} unchanged, failed 0.", result.stdout)
+                self.assertIn(f"Processed {count - skipped}, skipped {skipped} unchanged, failed 0.", result.stdout)
             subprocess.run([sys.executable, phototek.__file__, "--rebuild", output], check=True)
             sheet = (output / "index.html").read_text()
-            self.assertEqual(sheet.count("<article>"), 3)
-            self.assertEqual(sheet.count("Alexandre Dulaunoy · CC BY-SA 4.0"), 3)
+            self.assertEqual(sheet.count("<article>"), count)
+            self.assertEqual(sheet.count("Alexandre Dulaunoy · CC BY-SA 4.0"), count)
             self.assertEqual(sheet.count("<div>Apo-Summicron-M 1:2/50 ASPH.</div>"), 3)
+            self.assertIn("<div>Summicron-M 1:2/35 ASPH.</div>", sheet)
             for aperture in ("2.0", "3.4", "9.5"):
                 self.assertIn(f"ƒ/{aperture}", sheet)
             for name, date in expected.items():
@@ -362,13 +367,26 @@ class LeicaTests(unittest.TestCase):
                     self.assertEqual(phototek.sha256(output / original), digest)
                     record = output / "metadata" / f"{digest}.json"
                     data = json.loads(record.read_text())
-                    self.assertEqual(data["tags"]["IFD0:Model"], "LEICA M11 Monochrom")
+                    camera = "LEICA M MONOCHROM (Typ 246)" if name == typ246 else "LEICA M11 Monochrom"
+                    self.assertEqual(data["tags"]["IFD0:Model"], camera)
                     self.assertIn("DateTimeOriginal", data["date_source"])
                     self.assertEqual(data["custom"], {"set": "Leica"})
                     self.assertEqual(data["author"], "Alexandre Dulaunoy")
                     self.assertEqual(data["license"], "CC BY-SA 4.0")
                     preview = f"previews/{digest}.jpg"
                     self.assertTrue((output / preview).read_bytes().startswith(b"\xff\xd8\xff"))
+                    if name == typ246:
+                        fallback = phototek.read_tags(output / preview)
+                        self.assertEqual(fallback["File:ImageWidth"], 1472)
+                        if find_spec("rawpy") and find_spec("PIL"):
+                            cached = data["jpeg_cache"]
+                            self.assertEqual(cached["width"], 3840)
+                            self.assertIn(f'src="{cached["path"]}"', sheet)
+                            rendered = phototek.read_tags(output / cached["path"])
+                            self.assertEqual(rendered["File:ImageWidth"], 3840)
+                            self.assertEqual(rendered["IFD0:Artist"], "Alexandre Dulaunoy")
+                    else:
+                        self.assertNotIn("jpeg_cache", data)
                     tags = json.loads(subprocess.check_output([
                         "exiftool", "-j", "-G1", "-Artist", "-Creator", "-UsageTerms",
                         output / preview,

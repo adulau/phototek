@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Leica DNG integration test
 
-The [three sample photographs](https://foo.be/phototek/sample/) are © Alexandre Dulaunoy
+The [four sample photographs](https://foo.be/phototek/sample/) are © Alexandre Dulaunoy
 and licensed under [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
-The screenshots show resized previews in all four themes.
+The screenshots show resized previews of the three M11 photos in all four themes.
 
 - Classic ([light](contact-sheet.png) and [dark](dark.png))
 - Fondation ([light](fondation-light.png) and [dark](fondation-dark.png))
@@ -19,14 +19,16 @@ outside the checkout and verifies them against [SHA256SUMS](SHA256SUMS)
 on every run.
 
 From the repository root, download the samples into a separate directory.
-Allow about 400 MiB for the samples and temporary archive.
+Allow about 500 MiB for the samples and temporary archive.
 Use Python 3.11+ and ExifTool as described in the [README](../README.md).
+Install the optional raw renderer to exercise all the JPEG cache tests.
 
 ```sh
+python3 -m pip install rawpy Pillow
 export PHOTOTEK_SAMPLES="$(mktemp -d)"
-for file in L1000713.DNG L1001035.DNG L1001082.DNG; do
+while read -r checksum file; do
     curl -fsSL "https://foo.be/phototek/sample/$file" -o "$PHOTOTEK_SAMPLES/$file"
-done
+done < samples/SHA256SUMS
 python3 -m unittest -v
 ```
 
@@ -34,10 +36,14 @@ To verify a local download on Linux, run
 `(cd "$PHOTOTEK_SAMPLES" && sha256sum --check -) < samples/SHA256SUMS`
 from the repository root.
 
-The test imports the directory, checks that a second run skips all three DNGs,
+The test imports the directory, checks that a second run skips all four DNGs,
 forces a reimport and checks that the next run skips them again. It verifies
 dates, original bytes, camera and lens data, custom fields, JPEG credits and
-contact sheet links. The test removes the temporary archive and leaves the
+contact sheet links. The [Typ 246 photograph](https://foo.be/phototek/sample/3f33b6f675aa8299_L1000228.DNG)
+has a 160 × 120 thumbnail and a 1472 × 976 Leica preview. The test checks
+that Phototek extracts the larger preview and automatically renders a
+3840-pixel JPEG from the raw image when the renderer is installed.
+The test removes the temporary archive and leaves the
 downloaded files available for another run. To make a sheet you can browse,
 use a separate output directory.
 
