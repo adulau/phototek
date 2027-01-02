@@ -136,6 +136,7 @@
   <p hidden id="previewError" role="status">Unable to load this photo.</p>
   <div id="caption" aria-live="polite" aria-atomic="true">
     <div><strong></strong><span id="equipment"></span></div>
+    <div id="downloads" role="group" aria-label="Download originals"></div>
     <span id="position"></span>
   </div>
   <button id="closeViewer" autofocus aria-label="Close viewer" title="Close (Esc)">
@@ -374,6 +375,7 @@
 
   const viewer = document.getElementById("viewer");
   const image = viewer.querySelector("img");
+  const downloads = document.getElementById("downloads");
   const previewError = document.getElementById("previewError");
   const previous = document.getElementById("previous");
   const next = document.getElementById("next");
@@ -413,6 +415,14 @@
     viewer.querySelector("strong").textContent = photo.filename;
     document.getElementById("equipment").textContent =
       [photo.date, photo.camera, photo.lens].filter(Boolean).join(" · ");
+    downloads.replaceChildren(...photo.downloads.map(file => {
+      const link = document.createElement("a");
+      link.href = file.href;
+      link.download = "";
+      link.title = file.filename;
+      link.textContent = file.label + " ↓";
+      return link;
+    }));
     document.getElementById("position").textContent = (i + 1) + " / " + photos.length;
     previewError.hidden = true;
     image.hidden = false;

@@ -4,7 +4,10 @@ import shutil
 import tempfile
 import unittest
 from datetime import date
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 
@@ -588,14 +591,18 @@ class BrowserTests(unittest.TestCase):
         first = page.locator("article:visible .frame a")
         first.click()
         viewer = page.get_by_role("dialog", name="Photo viewer")
+        download = viewer.locator("a[download]")
         self.assertEqual(viewer.locator("strong").inner_text(), "2.jpg")
+        self.assertEqual(download.get_attribute("href"), "photos/2.jpg")
         self.assertTrue(viewer.get_by_label("Previous photo").is_disabled())
         page.keyboard.press("ArrowRight")
         self.assertEqual(viewer.locator("strong").inner_text(), "124.jpg")
+        self.assertEqual(download.get_attribute("href"), "photos/124.jpg")
         self.assertTrue(viewer.get_by_label("Next photo").is_disabled())
         self.assertEqual(viewer.locator("#position").inner_text(), "2 / 2")
         page.keyboard.press("ArrowLeft")
         self.assertEqual(viewer.locator("strong").inner_text(), "2.jpg")
+        self.assertEqual(download.get_attribute("href"), "photos/2.jpg")
         viewer.get_by_label("Next photo").click()
         page.keyboard.press("ArrowLeft")
         self.assertEqual(viewer.locator("strong").inner_text(), "2.jpg")
@@ -613,6 +620,40 @@ class BrowserTests(unittest.TestCase):
         viewer.get_by_label("Close viewer").click()
         self.assertEqual(page.locator("#period").input_value(), "2")
         self.assertEqual(page.get_by_role("combobox", name="Lens").input_value(), "85 mm")
+
+    def test_viewer_downloads_both_originals_even_when_showing_a_render(self):
+        page = self.page
+        page.set_viewport_size({"width": 375, "height": 800})
+        make_sheet(self.root)
+        raw, jpg = add_pair(self.root)
+        jpg["tags"].update({"File:ImageWidth": 1200, "File:ImageHeight": 800})
+        (self.root / "metadata" / (jpg["sha256"] + ".json")).write_text(json.dumps(jpg))
+        phototek.archive(None, self.root, {})
+        # Chromium downloads bypass Playwright's page routes. Serve only this test archive.
+        self.enterContext(patch.object(SimpleHTTPRequestHandler, "log_message"))
+        handler = partial(SimpleHTTPRequestHandler, directory=self.root)
+        server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), handler))
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        page.context.set_offline(False)
+        page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+        page.locator("article .frame a").first.click()
+        viewer = page.locator("#viewer")
+        self.assertEqual(viewer.locator("img").get_attribute("src"), raw["jpeg_cache"]["path"])
+        links = viewer.locator("a[download]")
+        self.assertEqual(links.all_text_contents(), ["DNG ↓", "JPG ↓"])
+        for link, record in zip(links.all(), (raw, jpg)):
+            self.assertEqual(link.get_attribute("title"), record["filename"])
+            self.assertEqual(unquote(link.get_attribute("href")), record["original"])
+            with page.expect_download() as download:
+                link.click()
+            self.assertEqual(download.value.path().read_bytes(), (self.root / record["original"]).read_bytes())
+            self.assertTrue(viewer.is_visible())
+        viewer.get_by_label("Next photo").click()
+        self.assertEqual(links.all_text_contents(), ["Original ↓"])
+        self.assertEqual(links.get_attribute("href"), "photos/1.jpg")
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(links.all_text_contents(), ["DNG ↓", "JPG ↓"])
 
     def test_pair_downloads_search_and_viewer_fallback(self):
         page = self.page

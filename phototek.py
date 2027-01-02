@@ -667,6 +667,17 @@ def sheet_previews(photo, root):
         yield preview, rotation, (None, None)
 
 
+def original_downloads(photo, companions):
+    """Use the same archive links on the card and in the full-screen viewer."""
+    for record in (photo, *companions):
+        label = "Original"
+        if companions:
+            label = "DNG" if record is photo else "JPG"
+            if record is not photo and Path(record["filename"]).stem.casefold() == photo["sha256"]:
+                label = "Cache JPG"
+        yield {"href": quote(record["original"]), "filename": record["filename"], "label": label}
+
+
 def sheet_entry(photo, root, companions=()):
     """Keep enough information to view a match without loading its month."""
     tags = photo["tags"]
@@ -676,6 +687,7 @@ def sheet_entry(photo, root, companions=()):
     previews = [{"preview": quote(path), "rotation": rotation} for path, rotation, _ in sources]
     return {
         "filename": photo["filename"],
+        "downloads": list(original_downloads(photo, companions)),
         **(previews[0] if previews else {"preview": "", "rotation": 0}),
         "fallbacks": previews[1:],
         "date": photo["taken_at"][:10],
@@ -717,15 +729,10 @@ def card(photo, entry, companions=()):
         for key, value in photo["custom"].items()
     )
     taken = escape(photo["taken_at"].replace("T", "  "))
-    downloads = []
-    for record in (photo, *companions):
-        label = "Original"
-        if companions:
-            label = "DNG" if record is photo else "JPG"
-            if record is not photo and Path(record["filename"]).stem.casefold() == digest:
-                label = "Cache JPG"
-        downloads.append(f'<a download href="{quote(record["original"])}" '
-                         f'title="{escape(record["filename"])}">{label} ↓</a>')
+    downloads = " ".join(
+        f'<a download href="{link["href"]}" title="{escape(link["filename"])}">{link["label"]} ↓</a>'
+        for link in entry["downloads"]
+    )
 
     return f"""
     <article>
@@ -737,7 +744,7 @@ def card(photo, entry, companions=()):
       <div class="settings">{settings}</div>
       <div class="custom">{credit}{fields}</div>
       <footer>
-        {" ".join(downloads)}
+        {downloads}
         <a href="metadata/{digest}.json">JSON</a>
         <button type="button" class="metadata">Metadata</button>
       </footer>

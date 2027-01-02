@@ -248,6 +248,10 @@ Use **←** and **→** or the on-screen arrows to move through the filtered pho
 in contact sheet order, even across months. The counter excludes DNGs without
 a preview. Navigation stops at the first and last photo.
 
+Use **DNG ↓** or **JPG ↓** in the caption to download either original without
+leaving the viewer. Single files have an **Original ↓** link. These links
+follow the current photo even when the viewer displays a cached preview.
+
 Press **Esc** or click **×** to return to the same page with your search and
 filters intact. If the browser blocks full-screen mode, the viewer fills the
 browser window instead.
