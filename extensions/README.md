@@ -7,11 +7,11 @@ The importer and contact sheet work without this directory.
 
 ## Slideshow on Linux
 
-![Phototek showing a misty lakeshore with the filename, date, camera, lens, credit and slide number](../samples/slideshow.png)
+![First of four slides showing windswept trees on a beach with the filename, date, camera, lens and credit](../samples/slideshow.png)
 
 *[Photograph](https://foo.be/phototek/sample/) © Alexandre Dulaunoy,
 [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
-The screenshot shows a resized preview with captions enabled.*
+The slideshow displays the cached JPEG from the Leica M Monochrom (Typ 246) with captions enabled.*
 
 Playback uses GTK 3 and PyGObject. On Debian or Ubuntu, install them with
 `sudo apt install python3-gi gir1.2-gtk-3.0` and use the system Python.
