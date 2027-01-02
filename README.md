@@ -34,6 +34,40 @@ Open `~/Pictures/Phototek/index.html` in a browser. Click a photo to open the
 **Metadata** for the full record. The sheet uses relative links and needs no
 server. You can move the archive as a unit.
 
+### Resume an import
+
+Run the same import command again after an interruption or when you add photos
+to a card. Phototek saves progress in `metadata/cache.sqlite3` after each
+successful photo. It scans the input directory for new and changed files,
+retries failures and reports how many files it processed, skipped and failed.
+It still refreshes the contact sheet from the archive.
+
+For an unchanged file, Phototek skips reading the image bytes, hashing,
+copying and running ExifTool. It checks the source path, file identity, size
+and timestamps, along with the archived original, JSON sidecar and preview
+when present. Missing originals and previews are retried. You can still add
+missing credits with `--author` and `--license`.
+
+The first import after an upgrade or after deleting the cache verifies existing
+files once to record progress. A new mount path or a change in file identity
+can also trigger verification. Identical photographs stay deduplicated.
+
+To check the actual bytes even if file attributes look unchanged, use
+`--force` (also available as `--force-reimport`).
+
+```sh
+python3 phototek.py /media/LEICA/DCIM ~/Pictures/Phototek --force
+```
+
+This rechecks the input and archived copies with SHA-256 and refreshes tags
+and previews. It preserves existing credits, custom fields and original names,
+and still refuses to overwrite a conflicting original. Use `--rebuild` separately
+to refresh the sheet from JSON without reading a card.
+
+If a process stops abruptly during a copy, a hidden `.phototek-*.part` file
+may remain in the archive. A new run ignores it and restarts that file.
+You can remove leftover temporary files when no import or rebuild is running.
+
 ### Choose a theme and colour mode
 
 **Theme** controls the layout. **Mode** controls the colours. Choose
