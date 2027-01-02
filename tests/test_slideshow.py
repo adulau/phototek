@@ -237,6 +237,7 @@ class SlideshowTests(unittest.TestCase):
         self.assertNotIn(str(self.root), playlist)
         self.assertEqual((kit / "play.sh").read_bytes(),
                          (Path(slideshow.__file__).parents[1] / "manual/raspberry-pi/play.sh").read_bytes())
+        self.assertFalse((kit / "fonts").exists())
 
         self.root.rename(self.root.parent / "offline")
         moved = kit.rename(self.root.parent / "On the Pi")
@@ -247,6 +248,41 @@ class SlideshowTests(unittest.TestCase):
         first, second = slideshow.select_slides(slideshow.parse_args([str(moved / "show")]))
         self.assertEqual((first.orientation, second.orientation), (1, 6))
         self.assertEqual(second.credit, "Zoë · CC BY-SA 4.0")
+
+    def test_steidl_folder_and_zip_carry_the_manual_fonts_and_license(self):
+        record = self.photo(1, "A.DNG", author="Zoë")
+        (self.root / "previews" / f"{record.stem}.jpg").write_bytes(JPEG)
+        fonts = Path(slideshow.__file__).parents[1] / "manual" / "fonts"
+        files = {name: (fonts / name).read_bytes()
+                 for name in ("Lexend-Regular.ttf", "Literata-Regular.ttf", "OFL.txt")}
+        folder = self.root.parent / "Gallery on USB"
+        packed = self.root.parent / "Away.zip"
+        for target in (folder, packed):
+            result = self.kit_command(target, "--theme", "steidl", "--captions")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        with zipfile.ZipFile(packed) as archive:
+            archive.extractall(self.root.parent)
+        self.root.rename(self.root.parent / "offline")
+        for kit in (folder, self.root.parent / "Gallery"):
+            self.assertEqual({p.name: p.read_bytes() for p in (kit / "fonts").iterdir()}, files)
+            self.assertIn("--theme steidl", (kit / "play.sh").read_text())
+            self.assertIn("--captions", (kit / "play.sh").read_text())
+            self.assertIn("fonts/OFL.txt", (kit / "README.txt").read_text())
+            frames = subprocess.check_output(["sh", kit / "play.sh", "--list"], stderr=subprocess.PIPE)
+            self.assertEqual(frames, (kit / "frames.txt").read_bytes())
+
+    def test_standalone_steidl_lists_without_fonts_and_fails_export_cleanly(self):
+        record = self.photo(1, "A.DNG")
+        (self.root / "previews" / f"{record.stem}.jpg").write_bytes(JPEG)
+        script = shutil.copy(slideshow.__file__, self.root.parent)
+        command = [sys.executable, "-S", script, self.root, "--theme", "steidl"]
+        self.assertIn("A.DNG", subprocess.check_output([*command, "--list"], text=True))
+        target = self.root.parent / "Away.zip"
+        result = subprocess.run([*command, "--pi-kit", target], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("manual/fonts/", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(target.exists())
 
     def test_pi_kit_measures_jpegs_and_ignores_stale_dimensions(self):
         raw = self.photo(1, "A.DNG", preview=False, jpeg_cache={
@@ -325,7 +361,7 @@ class SlideshowTests(unittest.TestCase):
         self.assertFalse(list(self.root.parent.glob(".phototek-*")))
 
     def test_invalid_options(self):
-        for options in ([], ["--interval", "0"], ["--limit", "-1"], ["--meta", "abc"],
+        for options in ([], ["--interval", "0"], ["--limit", "-1"], ["--meta", "abc"], ["--theme", "unknown"],
                         ["--from", "2025-01-01", "--to", "2024-01-01"]):
             with self.subTest(options=options), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 slideshow.parse_args(["archive", *options] if options else [])

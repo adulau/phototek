@@ -425,6 +425,9 @@ Omit `--monitor external` to use your primary display.
 ```
 
 Press **Space** to pause, **←** or **→** to navigate and **Esc** to quit.
+Add `--theme steidl` for [white margins and a red date](samples/slideshow-steidl.png).
+Press **C** to toggle captions in the manual's Lexend and Literata. Both fonts
+load offline and travel with a Steidl exhibition kit.
 See the [slideshow guide](extensions/README.md) for filters, a screenshot
 and instructions for [adding an extension](extensions/README.md#add-an-extension).
 
@@ -433,7 +436,7 @@ with one JPEG per selected photograph, the standalone player and a startup scrip
 
 ```sh
 python3 extensions slideshow ~/Pictures/Phototek \
-    --meta show=Hall --interval 8 --pi-kit ~/Gallery.zip
+    --meta show=Hall --interval 8 --theme steidl --captions --pi-kit ~/Gallery.zip
 ```
 
 Extract the ZIP into the Pi user's home folder and run `sh ~/Gallery/play.sh`

@@ -312,6 +312,47 @@ def exhibition_image(slide):
     raise ValueError(f"no usable JPEG for {slide.filename}")
 
 
+def steidl_files(*, include_license=False):
+    """Use the kit's own fonts or the same files as the manual in a checkout."""
+    directory = Path(__file__).resolve().parent
+    fonts = directory / "fonts"
+    if directory.name == "extensions" and not fonts.is_dir():
+        fonts = directory.parent / "manual" / "fonts"
+    paths = [fonts / f"{family}-Regular.ttf" for family in ("Lexend", "Literata")]
+    if include_license:
+        paths.append(fonts / "OFL.txt")
+    for path in paths:
+        if not path.is_file():
+            raise ValueError(f"missing {path}. Copy manual/fonts/ beside slideshow.py for Steidl")
+    return paths
+
+
+def register_steidl_fonts(context):
+    """Load local typefaces only for this process. No font installation or font cache command."""
+    from gi.repository import Pango
+
+    paths = steidl_files()
+    if hasattr(Pango.FontMap, "add_font_file"):  # Raspberry Pi OS Trixie, Pango 1.56+
+        for path in paths:
+            if not context.get_font_map().add_font_file(str(path)):
+                raise ValueError(f"cannot load font {path}")
+        return
+
+    # Older GTK 3 desktops (Bookworm, Ubuntu 24.04) expose this through Fontconfig.
+    import ctypes
+    import gi
+    gi.require_version("PangoFc", "1.0")
+    from gi.repository import PangoFc
+
+    add = ctypes.CDLL("libfontconfig.so.1").FcConfigAppFontAddFile
+    add.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    add.restype = ctypes.c_int
+    for path in paths:
+        if not add(None, bytes(path)):
+            raise ValueError(f"cannot load font {path}")
+    PangoFc.FontMap.config_changed(context.get_font_map())
+
+
 def pi_launcher(args):
     if args.monitor not in ("primary", "external") and not args.monitor.isdecimal():
         raise ValueError("use primary, external or a monitor number")
@@ -319,6 +360,8 @@ def pi_launcher(args):
     for name in ("captions", "once", "windowed"):
         if getattr(args, name):
             options += f" --{name}"
+    if args.theme == "steidl":
+        options += " --theme steidl"
     return f"""#!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Run from the exhibition user's desktop session. Quit with Q or Esc.
@@ -379,7 +422,17 @@ def export_pi_kit(args, slides):
             shutil.copyfile(license_file, kit / "LICENSE")
         (kit / "play.sh").write_text(launcher, encoding="utf-8", newline="\n")
         (kit / "play.sh").chmod(0o755)
-        (kit / "README.txt").write_text(PI_README, encoding="utf-8")
+        readme = PI_README
+        if args.theme == "steidl":
+            (kit / "fonts").mkdir()
+            for path in steidl_files(include_license=True):
+                shutil.copyfile(path, kit / "fonts" / path.name)
+            readme += """
+Keep the fonts/ folder beside slideshow.py. The Steidl theme loads Lexend
+and Literata locally under the SIL Open Font License (fonts/OFL.txt).
+No font installation is needed. Press C to show or hide captions.
+"""
+        (kit / "README.txt").write_text(readme, encoding="utf-8")
         frames = []
         images = []
         for number, slide in enumerate(slides, 1):
@@ -430,6 +483,17 @@ def load_image(pixbuf, slide, width, height):
     return image.rotate_simple(pixbuf.PixbufRotation(angle)) if angle else image
 
 
+def steidl_style(unit):
+    return f"""
+        window {{ background: white }}
+        label {{ color: #141414; font: {unit}px Lexend; text-shadow: none }}
+        #title {{ font-size: {round(1.45 * unit)}px }}
+        #subtitle {{ color: #414141; font: {unit}px Literata }}
+        #date, #counter {{ color: #b4281a }}
+        #pause {{ color: white; margin: {unit}px; padding: {unit // 2}px {unit}px; background: #b4281a }}
+    """.encode()
+
+
 def play(args, slides):
     try:
         import gi
@@ -456,6 +520,9 @@ def play(args, slides):
         raise ValueError(f"monitor {args.monitor!r} is unavailable, see --list-monitors")
 
     window = Gtk.Window(title="Phototek Slideshow")
+    steidl = args.theme == "steidl"
+    if steidl:
+        register_steidl_fonts(window.get_pango_context())
     window.connect("destroy", lambda *_: Gtk.main_quit())
     rect = monitors[index].get_geometry()
     windowed_size = min(960, rect.width), min(640, rect.height)
@@ -471,24 +538,29 @@ def play(args, slides):
     caption = Gtk.Box(valign=Gtk.Align.END, spacing=24)
     details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
     title = Gtk.Label(xalign=0, name="title")
-    subtitle = Gtk.Label(xalign=0)
+    subtitle = Gtk.Label(xalign=0, name="subtitle")
     for label in (title, subtitle):
         label.set_ellipsize(Pango.EllipsizeMode.END)
         details.add(label)
-    counter = Gtk.Label(valign=Gtk.Align.END)
+    counter = Gtk.Label(name="counter", valign=Gtk.Align.START if steidl else Gtk.Align.END)
     caption.pack_start(details, True, True, 0)
     caption.pack_end(counter, False, False, 0)
     overlay.add_overlay(caption)
     paused = Gtk.Label(label="Paused", name="pause", halign=Gtk.Align.END, valign=Gtk.Align.START)
     overlay.add_overlay(paused)
     style = Gtk.CssProvider()
-    style.load_from_data(b"""
-        window { background: black }
-        box { padding: 48px 30px 24px; background: linear-gradient(transparent, rgba(0,0,0,0.9)) }
-        label { color: white; font: 15px Sans; text-shadow: 0 1px 3px black }
-        #title { font: bold 20px Sans }
-        #pause { margin: 20px; padding: 8px 16px; background: rgba(0,0,0,0.7); border-radius: 20px }
-    """)
+    if steidl:
+        stamp = Gtk.Label(name="date", angle=90, halign=Gtk.Align.START, valign=Gtk.Align.START)
+        overlay.add_overlay(stamp)
+        stamp.get_style_context().add_provider(style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    else:
+        style.load_from_data(b"""
+            window { background: black }
+            box { padding: 48px 30px 24px; background: linear-gradient(transparent, rgba(0,0,0,0.9)) }
+            label { color: white; font: 15px Sans; text-shadow: 0 1px 3px black }
+            #title { font: bold 20px Sans }
+            #pause { margin: 20px; padding: 8px 16px; background: rgba(0,0,0,0.7); border-radius: 20px }
+        """)
     for widget in (window, caption, title, subtitle, counter, paused):
         widget.get_style_context().add_provider(style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
@@ -504,9 +576,18 @@ def play(args, slides):
         if not paused.get_visible() and (args.once or len(slides) > 1):
             timer = GLib.timeout_add(round(args.interval * 1000), advance)
 
-    def show(step=0):
+    def show(step=0, *, reschedule=True):
         nonlocal position, failed
         width, height = overlay.get_allocated_width(), overlay.get_allocated_height()
+        if steidl:
+            # Keep the print and its caption centred together, without covering any pixels.
+            inset = 2 * unit
+            footer = 5 * unit if caption.get_visible() else 0
+            image.set_margin_bottom(footer)
+            print_width = max(1, width - 2 * (inset + unit if footer else inset))
+            print_height = max(1, height - 2 * inset - footer)
+        else:
+            print_width, print_height = width, height
         position += step
         while slides:
             if position >= len(slides) and args.once:
@@ -515,7 +596,8 @@ def play(args, slides):
             position %= len(slides)
             slide = slides[position]
             try:
-                image.set_from_pixbuf(load_image(GdkPixbuf, slide, width, height))
+                pixbuf = load_image(GdkPixbuf, slide, print_width, print_height)
+                image.set_from_pixbuf(pixbuf)
             except GLib.Error as error:
                 if slide.fallback:
                     slides[position] = slide.fallback
@@ -525,11 +607,28 @@ def play(args, slides):
                 if step < 0:
                     position -= 1
                 continue
-            fields = (f"{slide.taken:%Y-%m-%d}", slide.camera, slide.lens, slide.credit)
+            taken = slide.taken.date().isoformat()
+            fields = (slide.camera, slide.lens, slide.credit)
             title.set_text(slide.filename)
+            if steidl:
+                # Align the date to the print and allow a wider caption for portraits.
+                left = (width - pixbuf.get_width()) // 2
+                top = (height - footer - pixbuf.get_height()) // 2
+                stamp.set_text(taken)
+                stamp.set_margin_start(max(0, left - 2 * unit))
+                # Move a panoramic frame's date up clear of the caption.
+                stamp.set_margin_top(max(0, top - max(0, 6 * unit - pixbuf.get_height())))
+                margin = min(left, max(inset, (width - 62 * unit) // 2))
+                caption.set_margin_start(margin)
+                caption.set_margin_end(margin)
+                caption.set_margin_bottom(max(0, top))
+                counter.set_text(f"{position + 1:02d}   /   {len(slides):02d}")
+            else:
+                fields = (taken, *fields)
+                counter.set_text(f"{position + 1} / {len(slides)}")
             subtitle.set_text(" · ".join(filter(None, fields)))
-            counter.set_text(f"{position + 1} / {len(slides)}")
-            schedule()
+            if reschedule:
+                schedule()
             return
         failed = True
         window.destroy()
@@ -552,6 +651,9 @@ def play(args, slides):
             schedule()
         elif key == "c":
             caption.set_visible(not caption.get_visible())
+            if steidl:
+                stamp.set_visible(caption.get_visible())
+                show(reschedule=False)
         elif key == "f":
             if window.get_window().get_state() & Gdk.WindowState.FULLSCREEN:
                 window.unfullscreen()
@@ -566,11 +668,15 @@ def play(args, slides):
         window.get_window().set_cursor(cursor)
 
     size = None
+    unit = 0
 
     def resize(_, allocation):
-        nonlocal size
+        nonlocal size, unit
         if size != (allocation.width, allocation.height):
             size = allocation.width, allocation.height
+            if steidl:
+                unit = max(10, round(min(allocation.width / 65, allocation.height / 50)))
+                style.load_from_data(steidl_style(unit))
             GLib.idle_add(show)
 
     window.connect("key-press-event", key_pressed)
@@ -581,6 +687,8 @@ def play(args, slides):
     window.show_all()
     paused.hide()
     caption.set_visible(args.captions)
+    if steidl:
+        stamp.set_visible(args.captions)
     Gtk.main()
     if timer is not None:
         GLib.source_remove(timer)
@@ -609,6 +717,8 @@ def parse_args(argv=None):
     parser.add_argument("--shuffle", action="store_true", help="randomise the order before playback")
     parser.add_argument("--limit", type=int, help="maximum number of photos")
     parser.add_argument("--captions", action="store_true", help="show photo details and credits")
+    parser.add_argument("--theme", choices=("classic", "steidl"), default="classic",
+                        help="black screen (default) or Steidl white margins with local Lexend and Literata")
     parser.add_argument("--from", dest="start", type=date.fromisoformat, default=date.min, metavar="YYYY-MM-DD")
     parser.add_argument("--to", dest="end", type=date.fromisoformat, default=date.max, metavar="YYYY-MM-DD")
     parser.add_argument("--camera", default="", help="match part of a camera model")
