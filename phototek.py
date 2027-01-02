@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -20,6 +21,7 @@ from datetime import date, datetime
 from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import monotonic
 from urllib.parse import quote
 
 PAGE_SIZE = 120
@@ -136,7 +138,6 @@ def extract_preview(source, photo, target):
                 with atomic_file(target) as stream:
                     stream.write(data)
                 return
-    print(f"{source}: no embedded JPEG", file=sys.stderr)
 
 
 def publish_original(staged, dest):
@@ -266,30 +267,120 @@ def already_imported(db, root, key, stamp, author, license_text):
         return False
 
 
-def import_directory(db, source, root, custom, author, license_text, force):
-    processed = skipped = failures = 0
+@dataclass
+class ImportProgress:
+    enabled: bool
+    processed: int = 0
+    skipped: int = 0
+    failures: int = 0
+    total: int = 0
+    started: float | None = None
+    next_update: float = 0
+    width: int = 0
+
+    @property
+    def done(self):
+        return self.processed + self.skipped + self.failures
+
+    def bar(self, elapsed, columns):
+        remaining = self.total - self.done
+        percent = 100 * self.done // self.total if self.total else 100
+        eta = "--:--:--"
+        if self.processed or not remaining:
+            seconds = math.ceil(elapsed * remaining / self.processed) if remaining else 0
+            hours, seconds = divmod(seconds, 3600)
+            minutes, seconds = divmod(seconds, 60)
+            eta = f"{hours:02}:{minutes:02}:{seconds:02}"
+
+        errors = f" {self.failures} failed" if self.failures else ""
+        counts = f"{self.processed} processed {self.skipped} skipped {remaining} remaining"
+        status = f"{percent:3}% {counts}{errors} ETA {eta}"
+        if len(status) + 10 > columns:
+            status = f"{percent}% {self.processed} done {self.skipped} skip {remaining} left{errors} ETA {eta}"
+        if len(status) + 7 > columns:
+            status = f"{percent}% P{self.processed} S{self.skipped} R{remaining} F{self.failures} ETA {eta}"
+        width = min(24, columns - len(status) - 4)
+        if width < 3:
+            return status
+        filled = width * self.done // self.total if self.total else width
+        return f"[{'#' * filled}{'-' * (width - filled)}] {status}"
+
+    def update(self, *, refresh=False):
+        if not self.enabled:
+            return
+        now = monotonic()
+        if not refresh and now < self.next_update:
+            return
+        live = sys.stderr.isatty()
+        columns = shutil.get_terminal_size().columns if live else 120
+        self.next_update = now + (0.1 if live else 2)
+        if self.started is None:
+            line = f"Scanning... {self.total} found, {self.skipped} skipped"
+        else:
+            line = self.bar(now - self.started, columns)
+        if live and max(len(line), self.width) < columns:
+            print("\r" + line.ljust(self.width), end="", file=sys.stderr, flush=True)
+            self.width = len(line)
+        else:
+            self.newline()
+            print(line, file=sys.stderr, flush=True)
+
+    def newline(self):
+        if self.width:
+            print(file=sys.stderr)
+            self.width = 0
+
+
+def import_error(db, progress, key, path, error):
+    with db:
+        db.execute("DELETE FROM imports WHERE source_key = ?", (key,))
+    progress.failures += 1
+    progress.newline()
+    print(f"{path}: {error}", file=sys.stderr)
+
+
+def pending_imports(db, source, root, author, license_text, force, progress):
     for path in source.rglob("*"):
         if path.suffix.lower() not in FILE_TYPES:
             continue
+        progress.update()
         # The archive may be shared. Keep the card's mount path out of SQLite.
         key = hashlib.sha256(os.fsencode(path)).digest()
+        progress.total += 1
         try:
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode):
+                progress.total -= 1
                 continue
             stamp = file_stamp(info)
             if not force and already_imported(db, root, key, stamp, author, license_text):
-                skipped += 1
+                progress.skipped += 1
                 continue
+        except (OSError, ValueError, KeyError) as error:
+            import_error(db, progress, key, path, error)
+            continue
+        yield path, key, stamp
+
+
+def import_directory(db, source, root, custom, author, license_text, force, progress):
+    files = pending_imports(db, source, root, author, license_text, force, progress)
+    if progress.enabled:
+        # Count only pending work towards the ETA. Keep streaming when the bar is off.
+        progress.update()
+        files = list(files)
+        progress.started = monotonic()
+        progress.update(refresh=True)
+    for path, key, stamp in files:
+        try:
+            if progress.enabled and file_stamp(path.lstat()) != stamp:
+                raise ValueError("source changed after scan, retry this file")
             photo = import_photo(path, root, custom, author, license_text, force)
             if file_stamp(path.lstat()) != stamp:
                 raise ValueError("source changed during import, retry this file")
             outputs = output_stamp(root, photo["sha256"], photo["original"])
         except (OSError, ValueError, KeyError) as error:
-            with db:
-                db.execute("DELETE FROM imports WHERE source_key = ?", (key,))
-            print(f"{path}: {error}", file=sys.stderr)
-            failures += 1
+            import_error(db, progress, key, path, error)
+            progress.update(refresh=True)
             continue
 
         # Commit each verified photo and its checkpoint together, before the next file.
@@ -300,10 +391,13 @@ def import_directory(db, source, root, custom, author, license_text, force):
                 (source_key, source_stamp, sha256, original_stamp, sidecar_stamp, preview_stamp,
                  has_author, has_license) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, (key, stamp, photo["sha256"], *outputs, bool(photo["author"]), bool(photo["license"])))
-        processed += 1
-        print(f"{path} -> {photo['original']}")
-    print(f"Processed {processed}, skipped {skipped} unchanged, failed {failures}.")
-    return failures
+        progress.processed += 1
+        if not outputs[2] and photo["tags"].get("File:FileType") != "JPEG":
+            progress.newline()
+            print(f"{path}: no embedded JPEG", file=sys.stderr)
+        if not (progress.enabled and sys.stderr.isatty() and sys.stdout.isatty()):
+            print(f"{path} -> {photo['original']}")
+        progress.update(refresh=progress.processed == 1 or progress.done == progress.total)
 
 
 def sheet_entry(photo, root):
@@ -536,7 +630,8 @@ def render_sheet(root, db, theme="classic", mode=None):
         stream.write(after.replace("{{archive}}", data).encode())
 
 
-def archive(source, root, custom, author="", license_text="", theme="classic", mode=None, force=False):
+def archive(source, root, custom, author="", license_text="", theme="classic", mode=None, force=False,
+            progress=None):
     root = root.resolve()
     if source is not None:
         source = source.resolve()
@@ -555,7 +650,7 @@ def archive(source, root, custom, author="", license_text="", theme="classic", m
     metadata.mkdir(parents=True, exist_ok=True)
     (root / "previews").mkdir(exist_ok=True)
     cache = metadata / "cache.sqlite3"
-    failures = 0
+    status = ImportProgress(sys.stderr.isatty() if progress is None else progress)
     with closing(sqlite3.connect(cache)) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS photos (
             sha256 TEXT PRIMARY KEY, taken_at TEXT, original TEXT, data TEXT
@@ -571,9 +666,16 @@ def archive(source, root, custom, author="", license_text="", theme="classic", m
                 for sidecar in metadata.glob("*.json"):
                     cache_photo(db, read_sidecar(sidecar))
         if source is not None:
-            failures = import_directory(db, source, root, custom, author, license_text, force)
+            try:
+                import_directory(db, source, root, custom, author, license_text, force, status)
+            finally:
+                status.newline()
+            if status.enabled:
+                print("Building contact sheet...", file=sys.stderr)
         render_sheet(root, db, theme, mode)
-    return int(bool(failures))
+    if source is not None:
+        print(f"Processed {status.processed}, skipped {status.skipped} unchanged, failed {status.failures}.")
+    return int(bool(status.failures))
 
 
 def field(text):
@@ -591,6 +693,8 @@ def main():
     parser.add_argument("output", type=Path, help="dedicated photo archive directory")
     parser.add_argument("--force", "--force-reimport", action="store_true",
                         help="recheck all files and refresh tags and previews (default: skip unchanged files)")
+    parser.add_argument("--progress", action=argparse.BooleanOptionalAction,
+                        help="show file counts and estimated time remaining (default: on for terminals)")
     themes = theme_names()
     parser.add_argument("--theme", choices=[*themes, *LEGACY_THEMES], default="classic",
                         metavar="{" + ",".join(themes) + "}",
@@ -608,7 +712,7 @@ def main():
         parser.error("metadata options require an input directory")
     try:
         return archive(args.input, args.output, dict(args.meta), args.author, args.license,
-                       theme=args.theme, mode=args.mode, force=args.force)
+                       theme=args.theme, mode=args.mode, force=args.force, progress=args.progress)
     except (OSError, ValueError, KeyError, sqlite3.Error) as error:
         parser.exit(1, f"phototek: {error}\n")
 
