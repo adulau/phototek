@@ -49,6 +49,11 @@ h2 { font: 1.04rem/1.22 $grotesk; color: $link-color; border: 0; padding: 0; mar
 h3 { font-size: 1.1rem; font-style: italic; }
 figcaption, .figure-caption { color: #242424; font-size: .73rem; text-align: left; }
 figure { margin: 1.6rem 0; }
+main > p, main section > p, main li {
+  text-align: justify;
+  hyphens: auto;
+}
+main code { hyphens: none; }
 p code { overflow-wrap: anywhere; }
 pre, code, .sourceCode { font-size: .78rem; }
 div.sourceCode { border-radius: 0; }

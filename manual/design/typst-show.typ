@@ -38,7 +38,7 @@
   footer: context [
     #h(1fr) #text(font: sans, size: 8pt)[#counter(page).display("1")]
   ])
-#set par(justify: false, leading: .49em, spacing: .74em)
+#set par(leading: .49em, spacing: .74em)
 #set heading(numbering: "1")
 #show heading.where(level: 1): it => {
   pagebreak(weak: true)
@@ -74,3 +74,10 @@
 #text(size: 10pt)[
   Text and photographs by Alexandre Dulaunoy. Set in Libertinus Serif, Liberation Sans and DejaVu Sans Mono. The sixteen characters on the cover identify the photograph opposite in the archive.
 ]
+
+// Justify chapter prose while preserving display typography and code spacing.
+#set par(justify: true)
+#show heading: set par(justify: false)
+#show raw.where(block: true): set par(justify: false)
+#show figure.caption: set par(justify: false)
+#show table: set par(justify: false)
