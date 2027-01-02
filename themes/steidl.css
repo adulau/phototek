@@ -1,9 +1,26 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* The manual's serif titles, vermilion ink and dates in the outer margin. */
+/* The manual's Lexend headings, Literata text and vermilion marginal notes. */
+@font-face {
+  font-family: Lexend;
+  src: url("fonts/Lexend-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: Lexend;
+  font-weight: 700;
+  src: url("fonts/Lexend-Bold.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: Literata;
+  src: url("fonts/Literata-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+
 :root {
-  --body-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --heading-font: "Times New Roman", "Liberation Serif", Times, serif;
-  --detail-font: var(--body-font);
+  --body-font: Literata, Georgia, serif;
+  --heading-font: Lexend, system-ui, sans-serif;
+  --detail-font: var(--heading-font);
   --background: #fff;
   --surface: #fff;
   --text: #111;
@@ -21,12 +38,15 @@
 }
 
 body { max-width: 100rem; padding: clamp(1.25rem, 3vw, 3rem) min(4vw, 4rem) 4rem }
-header, h1 { font: 400 clamp(2.6rem, 4vw, 4.5rem)/.98 var(--heading-font); letter-spacing: -.05em }
+header, h1 { font: 400 clamp(2.2rem, 3.6vw, 4rem)/1.08 var(--heading-font); letter-spacing: -.046em }
 header { padding: 0; border: 0; color: var(--mark) }
 header::before { content: none }
 form { margin: 0 0 2.5rem }
 #count { color: var(--accent); vertical-align: super; white-space: nowrap }
 label, button, footer { font-weight: 400 }
+#appearance, label, input, select, button, footer, th, .custom b, #caption strong, #downloads {
+  font-family: var(--heading-font);
+}
 input, select, button, dialog, #breakdown .groups { border-radius: 0 }
 input, select { background: var(--background); border-width: 0 0 1px; padding-inline: 0; font-size: .95rem }
 #appearance select { padding: 0; border-color: var(--divider) }
@@ -41,7 +61,7 @@ main:not([hidden]) {
   gap: 3rem clamp(1.5rem, 2.5vw, 3rem);
   align-items: stretch;
 }
-article { position: relative; font-size: .88rem; line-height: 1.4 }
+article { position: relative; font-size: .88rem; line-height: 1.55 }
 article:not([hidden]) { display: flex; flex-direction: column }
 .frame { background: var(--background); color: var(--muted) }
 article time { color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums }
@@ -49,7 +69,7 @@ article time { color: var(--accent); line-height: 1; font-variant-numeric: tabul
   article { padding-left: 1.4rem }
   article time { position: absolute; top: 0; left: 0; writing-mode: vertical-rl; rotate: 180deg }
 }
-h2, .archive-stats strong { font: 400 1.7rem/1.1 var(--heading-font); letter-spacing: -.035em }
+h2, .archive-stats strong { font: 400 1.45rem/1.15 var(--heading-font); letter-spacing: -.035em }
 article h2 { margin: 0 0 .45rem }
 article .custom { color: var(--secondary); font-size: .8rem; margin: .65rem 0 }
 article footer { margin-top: auto; padding-top: .5rem; border: 0; gap: .85rem }
@@ -59,7 +79,7 @@ article footer :is(a, button):hover { text-decoration: underline; text-underline
 
 .sheet-footer { margin-top: 3rem; padding-top: 1.5rem; border-color: var(--text) }
 .archive-stats, .archive-stats button + button { border-color: var(--divider) }
-.archive-stats strong { font-size: 2.1rem; margin-block: .2rem }
+.archive-stats strong { font-size: 1.85rem; margin-block: .2rem }
 
 @media (max-width: 580px) {
   header { gap: 1rem }

@@ -3,6 +3,7 @@
 """Archive DNG and JPEG photographs and generate an offline contact sheet."""
 
 import argparse
+import base64
 import hashlib
 import io
 import itertools
@@ -892,6 +893,24 @@ def theme_names():
     return ["classic", *extra]
 
 
+def theme_css(path):
+    """Keep bundled webfonts with the stylesheet, even on file:// pages."""
+    css = path.read_text(encoding="utf-8")
+    fonts = path.parent / "fonts"
+
+    def embed(match):
+        data = base64.b64encode((fonts / match[1]).read_bytes()).decode("ascii")
+        return f'url("data:font/woff2;base64,{data}")'
+
+    # Only expand simple WOFF2 filenames in the bundled font directory.
+    css, count = re.subn(r'url\("fonts/([A-Za-z0-9_-]+\.woff2)"\)', embed, css)
+    if count:
+        licence = (fonts / "OFL.txt").read_text(encoding="utf-8")
+        css = f"/*\n{licence}*/\n{css}"
+    # Keep literal closing style tags inside CSS strings.
+    return css.replace("</", r"<\/")
+
+
 def theme_markup(default, mode=None):
     """Embed the theme and mode choices, including defaults for non-scripted pages."""
     names = theme_names()
@@ -917,9 +936,7 @@ def theme_markup(default, mode=None):
                 attrs += " data-dark"
             if name not in ("classic", default):
                 media = "not all"
-            # Keep literal closing style tags inside CSS strings.
-            css = path.read_text(encoding="utf-8").replace("</", r"<\/")
-            styles.append(f'<style{attrs} media="{media}">\n{css}</style>')
+            styles.append(f'<style{attrs} media="{media}">\n{theme_css(path)}</style>')
 
     def option(name, selected, attrs=""):
         label = name.replace("-", " ").replace("_", " ").title()

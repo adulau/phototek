@@ -46,7 +46,9 @@ Look for `L1001035.DNG` and `L1001082.DNG`. Save the list next to the proof if y
 
 ## Hang the sheet differently
 
-Classic opens in Light. Fondation alternates soft caption colours. Leica sets a red accent against a monochrome layout. Magnum gives the first match more space on wide screens. Steidl borrows this book’s serif titles and red marginal notes.
+Classic opens in Light. Fondation alternates soft caption colours. Leica sets a red accent against a monochrome layout. Magnum gives the first match more space on wide screens.
+
+Steidl pairs this book’s Lexend headings with Literata captions. The capture dates run in red along the margins. Both typefaces travel inside `index.html`, so the sheet keeps its typography on a gallery computer without a network connection.
 
 Choose **Light**, **Dark** or **System** independently of **Theme**. Your filters and place survive a change. The browser remembers choices per archive where storage is available.
 
