@@ -797,6 +797,64 @@ def format_size(size):
             return f"{size:.1f} {unit}"
 
 
+def archive_sizes(root, staged_index):
+    """Sum regular files by top-level folder, leaving the new index to the writer."""
+    sizes = defaultdict(int)
+    unavailable = 0
+    pending = [(root, None)]
+    while pending:
+        directory, folder = pending.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if folder is None and entry.name in ("index.html", staged_index):
+                        continue
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        unavailable += 1
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append((entry.path, folder or entry.name))
+                    elif stat.S_ISREG(info.st_mode):
+                        sizes[folder] += info.st_size
+        except OSError:
+            unavailable += 1
+    return sizes, unavailable
+
+
+def write_sheet_end(stream, root, template, data):
+    sizes, unavailable = archive_sizes(root, Path(stream.name).name)
+    total = sum(sizes.values())
+    root_files = sizes.pop(None, 0)
+    rows = "".join(
+        f'<tr><th scope="row">{escape(folder)}/</th><td>{format_size(size)}</td><td>{size:,}</td></tr>'
+        for folder, size in sorted(sizes.items())
+    )
+    footer, script = template.split("{{archive}}")
+    footer = footer.replace("{{archive_note}}", f"{unavailable:,} unavailable" if unavailable else "")
+    script = (data + script).encode()
+    fixed_bytes = stream.tell() + len(script)
+
+    # The index includes its own size. Recalculate just the footer until its
+    # numbers fit, padding if a change of units shortens the displayed value.
+    index_size = 0
+    while True:
+        size = total + index_size
+        markup = (footer.replace("{{archive_bytes}}", f"{size:,}")
+                  .replace("{{archive_size}}", format_size(size))
+                  .replace("{{root_bytes}}", f"{root_files + index_size:,}")
+                  .replace("{{root_size}}", format_size(root_files + index_size))
+                  .replace("{{folder_rows}}", rows).encode("utf-8", errors="replace"))
+        needed = fixed_bytes + len(markup)
+        if needed <= index_size:
+            stream.write(markup)
+            stream.write(b" " * (index_size - needed))
+            stream.write(script)
+            return
+        index_size = needed
+
+
 @dataclass
 class Totals:
     photos: int = 0
@@ -920,7 +978,7 @@ def render_sheet(root, db, theme="classic", mode=None):
             after = after.replace("{{" + key + "}}", value)
         breakdowns = {kind: breakdown_rows(kind, values) for kind, values in groups.items()}
         data = script_json({"pages": pages, "breakdowns": breakdowns})
-        stream.write(after.replace("{{archive}}", data).encode())
+        write_sheet_end(stream, root, after, data)
 
 
 def archive(source, root, custom, author="", license_text="", theme="classic", mode=None, force=False,

@@ -76,7 +76,62 @@ def add_pair(root):
     return raw, jpg
 
 
+def file_bytes(root):
+    return sum(path.stat().st_size for path in root.rglob("*") if not path.is_symlink() and path.is_file())
+
+
 class SheetTests(unittest.TestCase):
+    def assert_archive_size(self, root):
+        size = file_bytes(root)
+        html = (root / "index.html").read_text(encoding="utf-8")
+        self.assertIn(f'aria-controls="storage" title="{size:,} bytes"', html)
+        self.assertIn(f"Archive size<strong>{phototek.format_size(size)}</strong>", html)
+        self.assertIn(f'<th scope="row">All files</th><td>{phototek.format_size(size)}</td><td>{size:,}</td>', html)
+
+    def test_archive_size_counts_the_final_index_caches_and_all_pages_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            make_sheet(root, large=True)
+            self.assert_archive_size(root)
+            add_pair(root)
+            folder = root / "Été & <test>"
+            folder.mkdir()
+            (folder / "extra").write_bytes(b"extra")
+            (root / "notes.txt").write_bytes(b"notes")
+            (root / "duplicate").symlink_to(root / "notes.txt")
+            (root / "loop").symlink_to(root, target_is_directory=True)
+            with (root / "index.html").open("ab") as previous:
+                previous.write(b" " * 5000)
+            phototek.archive(None, root, {})
+            self.assert_archive_size(root)
+            html = (root / "index.html").read_text(encoding="utf-8")
+            self.assertIn("Été &amp; &lt;test&gt;/", html)
+            self.assertIn(f'title="{126 * len(JPEG) + 3:,} bytes"', html)
+            self.assertNotIn("unavailable</em>", html)
+            shutil.rmtree(root / "jpeg-cache")
+            phototek.archive(None, root, {})
+            self.assert_archive_size(root)
+
+    def test_inaccessible_folder_marks_only_the_archive_size_as_incomplete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            make_sheet(root)
+            blocked = root / "inaccessible"
+            blocked.mkdir()
+            scan = phototek.os.scandir
+
+            def restricted_scan(path):
+                if str(path) == str(blocked):
+                    raise PermissionError
+                return scan(path)
+
+            with patch("phototek.os.scandir", restricted_scan):
+                phototek.archive(None, root, {})
+            html = (root / "index.html").read_text(encoding="utf-8")
+            footer = html.split('<footer class="sheet-footer">')[1].split("</footer>")[0]
+            self.assertEqual(footer.count("1 unavailable"), 1)
+            self.assertIn("1 unavailable", footer.split("Archive size")[1].split("</button>")[0])
+
     def test_group_before_pagination_and_count_all_original_bytes(self):
         with tempfile.TemporaryDirectory() as temp, patch("phototek.PAGE_SIZE", 4):
             root = Path(temp)
@@ -152,6 +207,7 @@ class SheetTests(unittest.TestCase):
                 self.assertIn(f"{label}<strong>0</strong>", html)
             self.assertIn('title="0 bytes"', html)
             self.assertIn("Original size<strong>0 B</strong>", html)
+            self.assert_archive_size(root)
         self.assertEqual(phototek.format_size(1024), "1.0 KiB")
         self.assertEqual(phototek.format_size(193_843_200), "184.9 MiB")
         self.assertEqual(phototek.format_size(2**40), "1.0 TiB")
@@ -470,6 +526,28 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(camera.input_value(), "C")
         self.assertEqual(page.locator("#period").input_value(), "2")
         self.assertEqual(page.locator("article:visible h2").all_text_contents(), ["124.jpg"])
+
+    def test_archive_size_breakdown_preserves_filters_and_includes_root_files(self):
+        page = self.page
+        page.set_viewport_size({"width": 375, "height": 740})
+        make_sheet(self.root, large=True)
+        add_pair(self.root)
+        phototek.archive(None, self.root, {})
+        self.open_sheet()
+        camera = page.get_by_role("combobox", name="Camera")
+        camera.select_option("C")
+        button = page.get_by_role("button", name="Archive size")
+        button.press("Enter")
+        dialog = page.get_by_role("dialog", name="Archive size")
+        rows = dialog.locator("tbody tr").evaluate_all(
+            "rows => rows.map(row => [row.cells[0].textContent, row.cells[2].textContent])")
+        expected = {p.name + "/": f"{file_bytes(p):,}" for p in self.root.iterdir() if p.is_dir()}
+        expected["Root files"] = f"{(self.root / 'index.html').stat().st_size:,}"
+        self.assertEqual(dict(rows), expected)
+        self.assertEqual(dialog.locator("tfoot td").last.inner_text(), f"{file_bytes(self.root):,}")
+        dialog.get_by_role("button", name="Close").click()
+        self.assertEqual(camera.input_value(), "C")
+        self.assertTrue(button.evaluate("el => el === document.activeElement"))
 
     def test_breakdowns_on_one_sheet_with_missing_original(self):
         page = self.page
@@ -835,7 +913,7 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(page.locator("#period optgroup").count(), 2)
         stats = page.get_by_role("contentinfo").locator("strong")
         totals = stats.all_text_contents()
-        self.assertEqual(totals, ["126", "19.6 KiB", "3", "4"])
+        self.assertEqual(totals, ["126", "19.6 KiB", phototek.format_size(file_bytes(self.root)), "3", "4"])
         page.locator("#older").click()
         page.wait_for_function("document.querySelectorAll('article').length === 120")
         page.locator("#older").click()

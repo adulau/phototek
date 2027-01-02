@@ -77,7 +77,7 @@ footer { border-top: 1px solid var(--border); padding-top: .75rem; font-size: .9
                 padding-top: 1.25rem; color: var(--secondary) }
 .sheet-footer a:hover { text-decoration: underline }
 .archive-stats { width: 100%; margin: 0 0 .75rem; padding-bottom: 1.25rem;
-                 border-bottom: 1px solid var(--border); display: grid; grid-template-columns: repeat(4, 1fr) }
+                 border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 1fr 1.4fr 1.4fr 1fr 1fr }
 .archive-stats button { height: auto; padding: 0; border: 0; border-radius: 0; color: inherit;
                         font-size: .85rem; display: flex; flex-direction: column; text-align: left; gap: .15rem }
 .archive-stats button + button { border-left: 1px solid var(--border); padding-left: 2vw }
@@ -87,9 +87,11 @@ footer { border-top: 1px solid var(--border); padding-top: .75rem; font-size: .9
 .archive-stats button:is(:hover, :focus-visible) span { text-decoration: underline }
 .size-note { display: block; font-size: .8rem; color: var(--emphasis); font-style: normal }
 .size-note:empty { display: none }
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .archive-stats { grid-template-columns: repeat(2, 1fr); row-gap: 1rem }
-  .archive-stats button:nth-child(odd) { border: 0; padding: 0 }
+  .archive-stats button:first-child { grid-column: span 2 }
+  .archive-stats button:nth-child(even) { border: 0; padding: 0 }
+  .sheet-footer .archive-stats strong { font-size: clamp(1.15rem, 5vw, 1.6rem) }
 }
 a { color: inherit; text-decoration: none }
 footer a:first-of-type, a:hover, .metadata:hover { color: var(--accent) }
@@ -113,25 +115,26 @@ th[scope=row] { color: var(--secondary) }
 #breakdown col:first-child { width: 44% }
 #breakdown col:nth-child(2) { width: 22% }
 th[scope=rowgroup] { background: var(--panel); color: var(--emphasis); letter-spacing: .03em }
-#breakdown { width: min(94vw, 40rem) }
+#breakdown, #storage { width: min(94vw, 40rem) }
 #breakdown .groups { display: flex; width: 100%; gap: .25rem; background: var(--panel); padding: .25rem;
                      border-radius: .5rem }
 #breakdown .groups button { flex: 1; padding: 0; border: 0 }
 #breakdown [aria-pressed=true] { color: var(--on-accent); background: var(--accent) }
-#breakdown caption { padding: 0 1rem .75rem; font-size: .85rem; color: var(--secondary) }
-#breakdown thead { color: var(--secondary); font-size: .8rem }
-#breakdown tr > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums }
+:is(#breakdown, #storage) caption { padding: 0 1rem .75rem; font-size: .85rem; color: var(--secondary) }
+:is(#breakdown, #storage) thead { color: var(--secondary); font-size: .8rem }
+:is(#breakdown, #storage) tr > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums }
+#storage tr > :last-child { width: 40% }
 #breakdown :is(tbody, tfoot) tr { cursor: pointer }
 #breakdown :is(tbody, tfoot) tr:is(:hover, :focus-within) { background: var(--row-hover) }
 #breakdown th button { height: auto; padding: 0; border: 0; text-align: left; font: inherit;
                        color: var(--accent); text-decoration: underline; text-underline-offset: .2em;
                        overflow-wrap: anywhere }
-#breakdown tbody td:first-of-type, #breakdown tfoot { font-weight: 700 }
-#breakdown tfoot { background: var(--background) }
+#breakdown tbody td:first-of-type, :is(#breakdown, #storage) tfoot { font-weight: 700 }
+:is(#breakdown, #storage) tfoot { background: var(--background) }
 #breakdown p { text-align: center; margin: 1.5rem 0 2.5rem }
 @media (max-width: 580px) {
   th, td, .dialog-heading { padding: .6rem .75rem }
-  #breakdown :is(th, td) { padding: .6rem .5rem }
+  :is(#breakdown, #storage) :is(th, td) { padding: .6rem .5rem }
   #breakdown .groups button { font-size: .8rem }
   nav:not([hidden]) { gap: .4rem; flex-wrap: wrap }
   nav select { order: -1; flex-basis: 100%; max-width: none }
