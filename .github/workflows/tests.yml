@@ -77,3 +77,12 @@ jobs:
           test "$(python extensions slideshow "$RUNNER_TEMP/slideshow" --list | wc -l)" -eq 4
           timeout 20s xvfb-run -a /usr/bin/python3 extensions slideshow "$RUNNER_TEMP/slideshow" \
             --once --interval 0.2 --captions
+
+      - name: Rehearse a filtered Raspberry Pi kit away from the source archive
+        run: |
+          python extensions slideshow "$RUNNER_TEMP/slideshow" --camera M11 \
+            --pi-kit "$RUNNER_TEMP/Gallery" --interval 0.2 --captions
+          cd "$RUNNER_TEMP"
+          test "$(wc -l < Gallery/frames.txt)" -eq 3
+          /usr/bin/python3 Gallery/slideshow.py Gallery/show --list | diff -u Gallery/frames.txt -
+          timeout 20s xvfb-run -a sh Gallery/play.sh --once

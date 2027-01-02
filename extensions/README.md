@@ -93,6 +93,58 @@ when it needs dimensions missing from the metadata. No raw decoder is
 needed. Playback loads one image at a time and skips photos with no
 readable JPEG. Restart the show to pick up new imports.
 
+### Export a Raspberry Pi kit
+
+Run the export on your studio computer with Python 3.11 or later. First
+check the selection with `--list`, then replace it with `--pi-kit DEST`.
+Choose a **new path outside the archive**. A folder is ready to copy to USB.
+A destination ending in `.zip` packages the same files under `Gallery/`.
+
+```sh
+python3 extensions slideshow ~/Pictures/Phototek --meta show=Hall --list
+python3 extensions slideshow ~/Pictures/Phototek --meta show=Hall \
+    --interval 8 --pi-kit ~/Gallery
+python3 extensions slideshow ~/Pictures/Phototek --meta show=Hall \
+    --meta talk=yes --interval 12 --captions --pi-kit ~/Talk.zip
+```
+
+All the [selection filters](#pick-the-photos) work together. Pairing comes
+before `--shuffle` and `--limit`. The chosen sequence is fixed in the kit,
+including any shuffle. Check `frames.txt` for the actual running order.
+The launcher remembers the interval, monitor, captions, windowed mode and
+whether you specified `--once`. Leave `--once` off to loop continuously.
+
+The exporter compares JPEG dimensions and copies the highest-resolution
+usable candidate per frame without recompression. It checks JPEG structure
+with standard Python and tests decoding if Pillow is installed. A damaged
+candidate falls back to the next version. If a selected slide has no usable
+version, the export fails without publishing a partial kit. Review any
+warnings about photos missing previews. [Render missing DNGs](../README.md#high-quality-jpeg-cache)
+before export if needed.
+
+The `show/` folder holds numbered JPEGs and a playlist with the original
+display filenames, capture times, cameras, lenses, credits and orientations.
+Raw files, archive sidecars, custom fields and the database stay behind.
+**JPEGs retain embedded metadata**, which may include location and serial
+numbers. Inspect the files before sharing them.
+
+Copy or extract the kit to `~/Gallery` on a Raspberry Pi OS desktop. Keep
+`play.sh`, `slideshow.py`, `README.txt`, `frames.txt` and `show/` together.
+Install the playback packages once, then rehearse offline.
+
+```sh
+sudo apt update
+sudo apt install python3 python3-gi gir1.2-gtk-3.0
+sh ~/Gallery/play.sh --list
+sh ~/Gallery/play.sh --once
+sh ~/Gallery/play.sh
+```
+
+The launcher retries a failed start twice. **Q** or **Esc** stops it normally.
+Follow the [installation guide](https://adulau.github.io/phototek/exhibition.html#sec-pi)
+to start it automatically at desktop login. Re-export from the original
+archive to change the selection.
+
 ## PDF contact sheets
 
 Print a selection from an existing archive with Python 3.11+, Pillow and

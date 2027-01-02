@@ -422,6 +422,18 @@ Press **Space** to pause, **←** or **→** to navigate and **Esc** to quit.
 See the [slideshow guide](extensions/README.md) for filters, a screenshot
 and instructions for [adding an extension](extensions/README.md#add-an-extension).
 
+For an offline exhibition, [export a Raspberry Pi kit](extensions/README.md#export-a-raspberry-pi-kit)
+with one JPEG per selected photograph, the standalone player and a startup script.
+
+```sh
+python3 extensions slideshow ~/Pictures/Phototek \
+    --meta show=Hall --interval 8 --pi-kit ~/Gallery.zip
+```
+
+Extract the ZIP into the Pi user's home folder and run `sh ~/Gallery/play.sh`
+from the desktop. See the [illustrated installation guide](https://adulau.github.io/phototek/exhibition.html#sec-pi)
+for dependencies and automatic startup.
+
 The [PDF extension](extensions/README.md#pdf-contact-sheets) prints a filtered
 selection on A1 to A5 paper. Choose a labelled grid, tilted prints or a
 text-free black sheet. This example makes an A4 sheet with three columns

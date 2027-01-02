@@ -6,12 +6,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from extensions import slideshow
-from tests.test_jpeg import JPEG
+from tests.test_jpeg import JPEG, jpeg_with_ifd
 
 
 class SlideshowTests(unittest.TestCase):
@@ -199,6 +200,129 @@ class SlideshowTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()) as errors:
             self.assertEqual([s.filename for s in self.select()], ["good.DNG"])
         self.assertEqual(errors.getvalue().count("Skipping"), 6)
+
+    def kit_command(self, target, *options):
+        return subprocess.run([sys.executable, "-S", Path(slideshow.__file__).parent, "slideshow",
+                               self.root, "--pi-kit", target, *options],
+                              text=True, capture_output=True, cwd=self.root.parent)
+
+    def test_pi_kit_filters_pairs_and_plays_after_moving(self):
+        tags = {"IFD0:Model": "Leica", "IFD0:Orientation": 6, "ExifIFD:LensModel": "Summicron",
+                "EXIF:GPS": "private location", "ExifIFD:SerialNumber": "private camera"}
+        fields = dict(tags=tags, custom={"edit": "Wall", "notes": "private notes"},
+                      author="Zoë", license="CC BY-SA 4.0")
+        raw = self.photo(1, "A.DNG", **fields, jpeg_cache={
+            "path": f"jpeg-cache/{1:064x}.jpg", "bytes": len(JPEG), "width": 12, "height": 8})
+        cache = self.root / "jpeg-cache" / f"{raw.stem}.jpg"
+        cache.parent.mkdir()
+        cache.write_bytes(JPEG)
+        # Same resolution, different bytes. The rendered copy should win the tie.
+        for n, name in [(2, "A.JPG"), (3, "B.DNG")]:
+            record = self.photo(n, name, **fields)
+            (self.root / "previews" / f"{record.stem}.jpg").write_bytes(JPEG + name.encode())
+        self.photo(4, "private.DNG", tags=tags, author="Zoë")
+        self.photo(5, "late.DNG", "2025-02-01T10:00:00", **fields)
+        (self.root / "metadata/cache.sqlite3").write_bytes(b"private database")
+        old = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        kit = self.root.parent / "Studio kit"
+        result = self.kit_command(kit, "--camera", "LEICA", "--lens", "cron", "--author", "zoë",
+                                  "--meta", "edit=Wall", "--to", "2025-01-31", "--interval", "8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(old, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+        self.assertEqual(sorted(p.read_bytes() for p in kit.rglob("*.jpg")), [JPEG, JPEG + b"B.DNG"])
+        self.assertEqual({p.name for p in kit.rglob("*.json")}, {"playlist.json"})
+        self.assertFalse(any(p.suffix.lower() in (".dng", ".sqlite3", ".html") for p in kit.rglob("*")))
+        playlist = (kit / "show/playlist.json").read_text()
+        self.assertNotIn("private", playlist)
+        self.assertNotIn(str(self.root), playlist)
+        self.assertEqual((kit / "play.sh").read_bytes(),
+                         (Path(slideshow.__file__).parents[1] / "manual/raspberry-pi/play.sh").read_bytes())
+
+        self.root.rename(self.root.parent / "offline")
+        moved = kit.rename(self.root.parent / "On the Pi")
+        frames = subprocess.check_output(["sh", moved / "play.sh", "--list"], cwd=moved.parent,
+                                         text=True, stderr=subprocess.PIPE)
+        self.assertEqual(frames, (moved / "frames.txt").read_text())
+        self.assertEqual([line.split("\t")[1] for line in frames.splitlines()], ["A.DNG", "B.DNG"])
+        first, second = slideshow.select_slides(slideshow.parse_args([str(moved / "show")]))
+        self.assertEqual((first.orientation, second.orientation), (1, 6))
+        self.assertEqual(second.credit, "Zoë · CC BY-SA 4.0")
+
+    def test_pi_kit_measures_jpegs_and_ignores_stale_dimensions(self):
+        raw = self.photo(1, "A.DNG", preview=False, jpeg_cache={
+            "path": f"jpeg-cache/{1:064x}.jpg", "bytes": len(JPEG), "width": 3840, "height": 2560})
+        cache = self.root / "jpeg-cache" / f"{raw.stem}.jpg"
+        cache.parent.mkdir()
+        cache.write_bytes(JPEG)
+        companion = self.photo(2, "A.JPG", tags={"IFD0:Orientation": 8})
+        # A 13 x 8 JPEG fits the same two 8 x 8 blocks as the 12 x 8 fixture.
+        bigger = JPEG.replace(b"\x00\x08\x00\x0c", b"\x00\x08\x00\x0d")
+        (self.root / "previews" / f"{companion.stem}.jpg").write_bytes(bigger)
+        kit = self.root.parent / "Gallery"
+        result = self.kit_command(kit)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        slide, = slideshow.select_slides(slideshow.parse_args([str(kit / "show")]))
+        self.assertEqual((slide.path.read_bytes(), slide.orientation), (bigger, 8))
+
+    def test_zipped_pi_kit_freezes_shuffle_and_uses_fallback(self):
+        # A truncated render with an EXIF thumbnail must not displace a usable camera JPEG.
+        broken = jpeg_with_ifd(JPEG)[:-2]
+        raw = self.photo(1, "A.DNG", preview=False, jpeg_cache={
+            "path": f"jpeg-cache/{1:064x}.jpg", "bytes": len(broken)})
+        cache = self.root / "jpeg-cache" / f"{raw.stem}.jpg"
+        cache.parent.mkdir()
+        cache.write_bytes(broken)
+        self.photo(2, "A.JPG", preview=False, tags={"IFD0:Orientation": 3})
+        self.root.joinpath("2025/01/01/0000000000000000_A.JPG").write_bytes(JPEG)
+        for n in (3, 4):
+            record = self.photo(n, "duplicate.DNG", f"2025-01-0{n}T00:00:00")
+            (self.root / "previews" / f"{record.stem}.jpg").write_bytes(JPEG + bytes([n]))
+        target = self.root.parent / "delivery.zip"
+        args = slideshow.parse_args([str(self.root), "--pi-kit", str(target), "--shuffle", "--limit", "2",
+                                     "--captions", "--monitor", "external", "--interval", "3.5"])
+        with patch.object(slideshow.random, "shuffle", side_effect=lambda photos: photos.sort(
+                key=lambda photo: photo.digest, reverse=True)):
+            selection = slideshow.select_slides(args)
+        with redirect_stdout(io.StringIO()):
+            slideshow.export_pi_kit(args, selection)
+        with zipfile.ZipFile(target) as packed:
+            self.assertTrue(all(name.startswith("Gallery/") for name in packed.namelist()))
+            packed.extractall(self.root.parent)
+        kit = self.root.parent / "Gallery"
+        self.assertIn("--monitor external --interval 3.5 --captions", (kit / "play.sh").read_text())
+        self.assertEqual([p.read_bytes() for p in sorted(kit.rglob("*.jpg"))], [JPEG + b"\x04", JPEG + b"\x03"])
+        frames = subprocess.check_output([sys.executable, "-S", kit / "slideshow.py", kit / "show", "--list"])
+        self.assertEqual(frames, (kit / "frames.txt").read_bytes())
+        self.assertTrue(frames.startswith(b"2025-01-04"))
+
+        fallback = self.root.parent / "fallback"
+        result = self.kit_command(fallback, "--limit", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Skipping unreadable JPEG", result.stderr)
+        slide, = slideshow.select_slides(slideshow.parse_args([str(fallback / "show")]))
+        self.assertEqual((slide.path.read_bytes(), slide.orientation), (JPEG, 3))
+
+    def test_pi_kit_rejects_bad_destinations_and_never_leaves_a_partial_show(self):
+        record = self.photo(1, "good.DNG")
+        (self.root / "previews" / f"{record.stem}.jpg").write_bytes(JPEG)
+        self.photo(2, "broken.DNG")
+        folder = self.root.parent / "Gallery"
+        output = self.root.parent / "show.zip"
+        output.write_bytes(b"previous")
+        link = self.root.parent / "redirect"
+        link.symlink_to(self.root, target_is_directory=True)
+        for path, opts in [(folder, ()), (folder, ("--meta", "missing=yes")), (output, ("--limit", "1")),
+                           (link / "kit", ()), (self.root / "new/kit.zip", ()), (folder, ("--list",)),
+                           (folder, ("--list-monitors",)), (folder, ("--monitor", "1; exit"))]:
+            with self.subTest(path=path, opts=opts):
+                result = self.kit_command(path, *opts)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(folder.exists())
+        self.assertFalse((self.root / "kit").exists())
+        self.assertFalse((self.root / "new").exists())
+        self.assertEqual(output.read_bytes(), b"previous")
+        self.assertFalse(list(self.root.parent.glob(".phototek-*")))
 
     def test_invalid_options(self):
         for options in ([], ["--interval", "0"], ["--limit", "-1"], ["--meta", "abc"],

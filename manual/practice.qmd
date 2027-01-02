@@ -37,9 +37,16 @@ python3 extensions slideshow "$A" \
   --meta show=Hall --meta talk=yes --list
 ```
 
-At the venue take a local copy and test it with the cable, projector and playback machine that will be used. The standalone `extensions/slideshow.py` can travel separately with the archive. Keep the system GTK packages available. For unattended playback, use the loop. For the talk, use `--once` and pause with Space.
+Pack the two selections into separate [exhibition kits](#sec-pi). These commands create two self-contained folders. The hallway loops every day. The talk ends after one pass and you can pause with Space.
 
-A selector is not an access control. A venue computer holding your archive can read other photographs. For a loan machine build a separate archive from only the approved originals, preserve the credits and inspect its contents. A fresh import does not automatically transfer your earlier custom fields. If the whole new archive is the approved set, play it without the private archive's filters.
+```sh
+python3 extensions slideshow "$A" --meta show=Hall \
+  --interval 8 --pi-kit "$HOME/Hall"
+python3 extensions slideshow "$A" --meta show=Hall \
+  --meta talk=yes --once --captions --pi-kit "$HOME/Talk"
+```
+
+Give each player its own copy of the appropriate folder. Name it `Gallery` on that machine for automatic startup. Keep the working archive in the studio and inspect the JPEGs and credits in each kit. At the venue, test with the actual projector and cable.
 
 ## A small edition from an old file
 
