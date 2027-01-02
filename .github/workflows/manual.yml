@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Photographer's manual
+
+on:
+  pull_request:
+    paths:
+      - "manual/**"
+      - "samples/*.png"
+      - ".github/workflows/manual.yml"
+  push:
+    branches: [main]
+    paths:
+      - "manual/**"
+      - "samples/*.png"
+      - ".github/workflows/manual.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  book:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2.2.0
+        with:
+          version: "1.11.10"
+      - name: Install print fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-liberation2 fonts-dejavu-core poppler-utils
+      - name: Render and check the three editions
+        run: |
+          quarto render manual --to all
+          test -s manual/_book/index.html
+          test -s manual/_book/search.json
+          grep -q 'phototek.pdf' manual/_book/index.html
+          grep -q 'phototek.epub' manual/_book/index.html
+          pdfinfo manual/_book/phototek.pdf
+      - name: Validate the reader edition with EPUBCheck
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
+          echo "33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  epubcheck.zip" | sha256sum --check
+          unzip -q epubcheck.zip
+          java -jar epubcheck-5.4.0/epubcheck.jar "$GITHUB_WORKSPACE/manual/_book/phototek.epub"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: manual/_book
+
+  publish:
+    needs: book
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: phototek-pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy the book to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

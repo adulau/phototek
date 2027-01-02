@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/*-- scss:defaults --*/
+$web-font-path: false;
+$body-bg: #fff;
+$body-color: #111;
+$link-color: #b4281a;
+$font-family-sans-serif: "Times New Roman", "Liberation Serif", Times, serif;
+$headings-font-family: $font-family-sans-serif;
+$headings-font-weight: 400;
+$font-size-root: 19px;
+$line-height-base: 1.46;
+$code-color: #161616;
+$code-bg: transparent;
+$code-block-bg: transparent;
+$code-block-border-left: #be2c1e;
+/*-- scss:rules --*/
+$grotesk: "Helvetica Neue", Helvetica, Arial, sans-serif;
+#quarto-sidebar, #quarto-margin-sidebar, .nav-footer, figcaption, table, .page-navigation {
+  font: .78rem/1.35 $grotesk;
+}
+#quarto-sidebar { border-right: none !important; background: white; }
+#quarto-sidebar .sidebar-title { font: 1.8rem/1 $headings-font-family; letter-spacing: -.055em; }
+#quarto-sidebar .sidebar-title > a { color: $link-color; }
+#quarto-sidebar .sidebar-item { margin-block: .28rem; }
+#quarto-sidebar .sidebar-item .chapter-number { display: inline-block; min-width: 1.4rem; color: $link-color; }
+#quarto-sidebar .sidebar-item .active { color: $link-color; }
+main { padding-top: 1.5rem; }
+h1 { font-weight: 400 !important; font-size: clamp(2.15rem, 3.9vw, 3.4rem); line-height: 1; letter-spacing: -.046em; }
+h1 .chapter-number { display: block; font: .88rem $grotesk; color: $link-color; margin-bottom: .7rem; }
+#title-block-header:has(.subtitle) {
+  padding: clamp(1.15rem, 3.5vw, 2rem);
+  margin: 0 !important;
+  color: #fffaf0;
+  background: #cf3023;
+  text-align: right;
+  .title { font-size: clamp(3rem, 6vw, 4.65rem); margin: 0; }
+  .subtitle { font: 1.25rem/1.15 $headings-font-family; margin: .25rem 0 0; }
+  .description, .quarto-title-meta-heading { display: none; }
+  .quarto-title-meta { display: block; text-align: left; font: .81rem $grotesk; margin: 0; }
+  .quarto-title-meta > div { width: auto; }
+  .quarto-title-meta-contents p { margin: 0; white-space: nowrap; }
+  .quarto-title::after {
+    content: "d8a7\A 699e  \A 7229    \A 2edb      " / "";
+    white-space: pre; display: block; margin: 1.7rem 0; letter-spacing: .06em;
+    font: 1.2rem/1.12 $headings-font-family;
+  }
+}
+h2 { font: 1.04rem/1.22 $grotesk; color: $link-color; border: 0; padding: 0; margin-top: 2rem; }
+h3 { font-size: 1.1rem; font-style: italic; }
+figcaption, .figure-caption { color: #242424; font-size: .73rem; text-align: left; }
+figure { margin: 1.6rem 0; }
+p code { overflow-wrap: anywhere; }
+pre, code, .sourceCode { font-size: .78rem; }
+div.sourceCode { border-radius: 0; }
+@media (max-width: 600px) {
+  main { padding-top: 0; }
+  table { font-size: .74rem; }
+  .sourceCode { overflow-wrap: anywhere; }
+}
+
+#quarto-sidebar .sidebar-item .sidebar-item-text {
+  font: .77rem/1.26 $grotesk;
+  .menu-text:has(.chapter-number) { display: flex; align-items: baseline; }
+  .chapter-number { min-width: 1.3rem; }
+}
+main pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.editions { font: .79rem $grotesk; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; justify-content: end; margin-top: .75rem; }
+.editions a { text-underline-offset: .18rem; }

@@ -1,0 +1,57 @@
+# Proof, print and publish {#sec-print}
+
+Print a sheet small enough to hold at arm's length. The eye will find repetitions that escaped you at full screen. Mark the paper, keep the filenames visible and date the proof. Once the edit is agreed, make a clean sheet for the wall.
+
+## A proof for discussion
+
+Use the Python environment with Pillow and ReportLab. The list operation needs only Python. The PDF reader accepts the same date, camera, lens, author and custom filters as the slideshow. Check the names before you make the PDF.
+
+```sh
+python3 extensions pdf "$A" --meta edit=Away --list \
+  > "$OUT/away-v1.txt"
+python3 extensions pdf "$A" "$OUT/away-v1.pdf" \
+  --meta edit=Away --title "Away / proof 1" \
+  --format A4 --landscape --per-page 2
+```
+
+The default `grid` prints searchable filenames and frame numbers. Dates appear where space permits. A common credit goes in the footer. Mixed credits go with their frames. Use a short title. With `--style rotated` adjacent prints tilt in opposite directions and acquire a fine border. `--template` is another spelling of `--style`.
+
+Keep the output outside the archive. A successful export replaces an existing PDF at that path. An empty selection leaves the previous proof intact, so check the completion message and page count before sending anything. Keep distinct version names for approved proofs.
+
+## Choose a paper size
+
+| Format | Portrait in mm | Default frames | Maximum |
+|---|---|---:|---:|
+| A1 | 594 × 841 | 96 | 384 |
+| A2 | 420 × 594 | 48 | 192 |
+| A3 | 297 × 420 | 24 | 96 |
+| A4 | 210 × 297 | 12 | 48 |
+| A5 | 148 × 210 | 6 | 24 |
+
+The default is A4. A short selection reduces the default grid to fit. Set `--per-page` to keep a consistent frame size even on a partially filled last sheet. Use `--landscape` independently of the layout. Printing starts with the oldest frame unless you shuffle. As with projection, a limit comes after ordering.
+
+## A sheet without words
+
+```sh
+python3 extensions pdf "$A" "$OUT/study.pdf" \
+  --meta project=Study --style raw \
+  --landscape --format A4 --per-page 4
+```
+
+![The four study photographs on black. Compare the edges of these cropped frames with the first proof.](figures/pdf-raw.png){fig-alt="Four uncaptioned black-and-white prints separated by narrow black gutters."}
+
+Here `raw` means a text-free design with black borders and gutters. The frames fill by centre cropping. Add `--no-crop` to retain the whole image. The paper may still show an unprinted edge if the printer cannot run borderless. The raw layout omits even page numbers and credits. Send a separate caption and rights sheet with the work.
+
+## Prepare a single photograph
+
+```sh
+python3 extensions pdf "$A" "$OUT/trees.pdf" \
+  --photo L1000228.DNG --format A3 --landscape \
+  --style raw --no-crop --per-page 1
+```
+
+Pass the display filename, its 16-character archive prefix or the full checksum. For a pair use the DNG name. A reused filename may need a narrower date or camera filter. Phototek stops on an ambiguous choice.
+
+The PDF uses the largest usable JPEG, corrects orientation and can reduce resolution to 300 pixels per inch. At that density, 3840 pixels give about 32.5 cm on the long side. A larger page cannot invent detail. Measure the actual image area and make a test at final size. For an A3 or larger print, consider a full-resolution render first.
+
+**Publication check.** Review the PDF itself for filenames, credit, licence, crop and personal information. A contact sheet links to originals and can reveal private metadata. For a public selection send only the reviewed proof and its credits. Phototek creates fixed pages. The printer, paper profile, proof approval and distribution remain with you.

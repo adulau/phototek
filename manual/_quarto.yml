@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+project:
+  type: book
+  output-dir: _book
+  pre-render: python3 prepare.py
+
+book:
+  title: "Phototek"
+  subtitle: "From Camera Card to Exhibition Print"
+  author: "Alexandre Dulaunoy"
+  description: "A photographer’s field manual for a local archive, contact sheets, exhibitions and cyanotype prints."
+  site-url: https://adulau.github.io/phototek/
+  repo-url: https://github.com/adulau/phototek
+  repo-subdir: manual
+  repo-branch: main
+  repo-actions: [edit, issue]
+  output-file: phototek
+  downloads: [pdf, epub]
+  search: true
+  sidebar:
+    style: docked
+    collapse-level: 2
+  page-footer:
+    left: "Phototek  /  [AGPL-3.0](https://github.com/adulau/phototek/blob/main/LICENSE)"
+    right: "Photographs © Alexandre Dulaunoy  /  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)"
+  chapters:
+    - index.qmd
+    - first-roll.qmd
+    - archive.qmd
+    - previews.qmd
+    - selection.qmd
+    - exhibition.qmd
+    - print.qmd
+    - negative.qmd
+    - cyanotype.qmd
+    - editions.qmd
+    - practice.qmd
+    - reference.qmd
+
+lang: en
+execute:
+  enabled: false
+number-depth: 1
+toc: true
+format:
+  html:
+    theme: [cosmo, design/paper.scss]
+    grid:
+      sidebar-width: 265px
+      body-width: 780px
+      margin-width: 210px
+    toc-depth: 2
+    code-copy: true
+    code-overflow: wrap
+    smooth-scroll: false
+  typst:
+    template-partials: [design/typst-show.typ]
+    toc-depth: 1
+    syntax-highlighting: none
+  epub:
+    identifier: https://adulau.github.io/phototek/
+    cover-image: figures/cover.png
+    css: design/reader.css
+    toc-depth: 2
+    syntax-highlighting: none

@@ -1,0 +1,70 @@
+# Cyanotype in the darkroom {#sec-cyanotype}
+
+A cyanotype is a contact print. Its scale comes from the film, its sharpness from contact and its tones from the combined action of light, sensitiser and paper. You can learn a printing process on small scraps before committing a full sheet.
+
+This chapter uses the conventional two-part ferric ammonium citrate and potassium ferricyanide process on paper. UV reduces some of the iron in the coating. Where light reaches the surface, an insoluble blue pigment, Prussian blue, forms. Water clears unused soluble material. The blue deepens in air. A white cloud on the finished print is largely the paper itself.
+
+## Set up a dry side and a wet side
+
+On the **dry side** keep the transparency, a pencil, timer, opaque card and a contact frame. A clean sheet of glass with a flat backing and clips can hold a small test. Protect sharp edges and check that the glazing transmits enough UV. A UV-blocking picture frame can make exposures very long.
+
+On the **wet side** lay out a two-part cyanotype kit, separate labelled measures for each stock, a mixing cup, soft brush without exposed metal, wash trays, cool clean water, a drying line and a labelled waste container. Use tools dedicated to the process. Try a smooth, unbuffered cotton paper that tolerates soaking. A heavily alkaline buffer can weaken the blue. Test a new paper before coating a batch.
+
+**Safety comes before mixing.** Read the product instructions and safety data sheets for your exact materials. Work in a ventilated area away from food, children and animals. Wear splash goggles, suitable chemical-resistant gloves and an apron. Use prepared stock solutions or a fill-in-the-bottle kit to avoid handling dry powder. Keep solutions labelled and closed. Never use food containers.
+
+Keep ferricyanide away from acids and heat. Acidification can release highly toxic hydrogen cyanide. Do not mix waste with other chemistry or cleaners. Follow the supplier and local waste authority for unused solution, contaminated wash water and disposal. Protect skin and eyes from UV. Use an enclosed, shielded exposure unit as directed and switch it off before opening it. Keep electricity away from trays.
+
+## Mix and coat
+
+1. **Prepare the two stocks separately.** Follow the kit's fill lines, water specification and standing time. The [Jacquard sensitiser set](https://www.jacquardproducts.com/s/Cyanotype-Instructions.pdf) specifies a 24-hour wait after adding water. Keep each dropper with its own bottle. Follow your product's labels, as letter assignments can vary.
+2. **Make a small working batch.** In subdued light away from daylight, measure equal volumes of the two prepared stocks for a classic equal-parts kit. For example, 2 mL of each makes 4 mL. Use the ratio on your own kit. Mix only what you can coat now. Never pour mixed solution back into a stock bottle.
+3. **Mark the reverse.** In pencil record the paper, coated side, date and test code. Leave a clean handling margin. With a light touch, brush a thin even film first across the area and then at right angles. Distribute puddles before they dry. Coat test strips alongside the intended print.
+4. **Dry in darkness.** Lay the paper flat or hang it in moving air away from UV and heat. Let it dry completely. Damp paper can mark the transparency and make contact uneven. Keep the unexposed sheets dark until use.
+
+Pre-coated cyanotype paper lets you begin at the next step. Keep an unexposed piece of the same sheet as a control.
+
+## Find the base exposure
+
+First learn what **clear film** does to your paper. Use an unprinted piece of the same transparency stock. A patch of coated paper covered with opaque card provides a white reference. Make these controls with the same glass, backing and light source as the final print.
+
+Under subdued light, place the backing down, the paper coating up, the clear film on it and the glass on top. Clamp evenly. Divide the test into five bands in pencil on the back. Cover four bands with an opaque mask. Expose one band, then uncover another band after each equal interval. Keep the first band exposed throughout.
+
+| At the start of interval | Bands receiving UV |
+|---|---|
+| 1 | A |
+| 2 | A, B |
+| 3 | A, B, C |
+| 4 | A, B, C, D |
+| 5 | A, B, C, D, E |
+
+A one-minute interval would give A five minutes and E one minute. This is an example of the arithmetic. Base the first interval on your kit and source. With an enclosed unit turn it off between movements. Keep distance, lamp warm-up and glazing constant. In sunlight record the time of day, clouds and orientation. Passing clouds can spoil a comparison.
+
+Wash and dry the strip as described below. Read from the shortest band toward the longest. Choose the **shortest exposure that gives the full, stable deep blue**. If the longest band is still getting darker, extend the range. If every band has the same deep blue, repeat with shorter intervals. Your covered patch should wash back to clean paper.
+
+## Expose a negative
+
+Use a test sheet from [the next chapter](#sec-editions) or the fixed negative from [the previous one](#sec-negative). Clean both faces of the glass. Remove dust from the dry film and paper. From the light down, the sandwich is glass, film base, printed ink, dry coating, paper and backing. Check the lettering through the glass. Close the frame without sliding the film.
+
+Expose for your measured time. The surface may turn dull bronze in bright areas. Record the time and judge the finished blue later. Open the frame away from UV, take the negative to the dry side and carry the paper to the wash. Keep the film for the next comparison.
+
+## Wash, oxidise and dry
+
+Slide the paper into cool clean water. Keep the whole image submerged, rock the tray gently and change the water. For the classic kit above, wash for at least five minutes and continue until the water runs clear and the yellow-green residue has gone. Follow the paper and kit instructions. Hard or alkaline water can give weak results. Try distilled water for a comparison. Avoid soap, alkaline developer and photographic fixer.
+
+Lift the sheet by its margins. Let it drain, then air-dry it flat on a clean screen or hang it without touching the image. Let air oxidise the print for about 24 hours before judging it. Compare prints dry under the same light. Mark the best strip and keep it. A wet print beside a dry print makes a poor exposure meter.
+
+## Diagnose the print
+
+| What you see | First check |
+|---|---|
+| Weak blue even through clear film | Extend the exposure ladder. Check glass, paper buffering and water. |
+| Blue under an opaque control | Check for stray UV during coating, drying and handling. |
+| Clean control but veiled whites under dense ink | Check the printable face, driver media setting and ink density. |
+| Good endpoints but lost middle tones | Compare neighbouring negative strengths at the same exposure. |
+| Soft edges or doubled branches | Check contact pressure, film movement and ink-side orientation. |
+| Yellow marks or streaks | Check for unwashed sensitiser, puddles and uneven coating. |
+| Backwards lettering | Count the reversals in Phototek and in the print driver. Mirror once. |
+
+Change one variable per test. After drying, store the print in suitable unbuffered, conservation-quality materials. Avoid strong light, alkaline mounts and prolonged direct sun. Keep a reference print in the dark if an edition will hang for a long time.
+
+For the process used here, keep a copy of the manufacturer's [instructions and troubleshooting notes](https://www.jacquardproducts.com/cyanotype-chemistry) and the [safety data sheets](https://www.jacquardproducts.com/sds-sheets) at the wet bench.

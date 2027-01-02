@@ -1,0 +1,48 @@
+# Make a digital negative {#sec-negative}
+
+Hold a transparency over white paper. Where the ink is dense the paper underneath will receive little light. Clear film admits more light. In cyanotype the places that receive the most ultraviolet light develop the deepest blue. This reversal is the reason to start with a negative.
+
+## Two different jobs
+
+For a graphic inversion, use `--negative`. It reverses the colours of the photographs. It leaves the paper, labels and borders alone. Try the tilted layout with all four photographs.
+
+```sh
+python3 extensions pdf "$A" "$OUT/inverted.pdf" \
+  --meta project=Study --landscape --per-page 4 \
+  --style rotated --negative
+```
+
+![A colour inversion applied to monochrome photographs. The captions remain positive.](figures/pdf-negative.png){fig-alt="Four tilted negative images with positive labels on a pale page."}
+
+For a contact-printing negative, use `--cyanotype`. Phototek converts the cropped image to grayscale, applies the curve and embeds the resulting tones losslessly in the PDF. This avoids another pass of JPEG compression. It does not undo compression in the source.
+
+```sh
+python3 extensions pdf "$A" "$OUT/trees-auto.pdf" \
+  --photo L1000228.DNG --style raw --no-crop \
+  --landscape --cyanotype --mirror
+```
+
+## Understand the strength
+
+With original brightness `g` from black (0) to white (1), the negative pixel value is `(1 - g) ** strength`. At 1, a mid-gray stays close to mid-gray. At 2, the same middle value becomes one quarter. On a normally configured printer that darker negative blocks more UV, so the corresponding midtone on the paper tends to become lighter. The black and white endpoints stay fixed.
+
+With no strength specified, Phototek tries 1.80 down to 1.00 in steps of 0.05. It selects the strongest curve that moves at most an additional two percent of the printed pixels into the four darkest negative levels. This protects highlight separation in the original. It reports the value for each photograph in the terminal.
+
+The calculation sees pixels. The amount of UV absorbed by the film and ink has to be measured with paper. For a series, use a physical test to choose a common value and apply it to every picture.
+
+```sh
+python3 extensions pdf "$A" "$OUT/trees-fixed.pdf" \
+  --photo L1000228.DNG --cyanotype \
+  --cyanotype-strength 1.35 --mirror \
+  --style raw --no-crop --landscape
+```
+
+The allowed range is 1 to 3. The value 1.35 is an example. If the paper cannot reach a deep blue under clear film or stay white under the densest ink, changing strength alone cannot correct those endpoints.
+
+## Make the ink touch the paper
+
+Use clear film meant for your printer and feed its printable face as the manufacturer directs. Choose the correct media setting. Avoid automatic photo enhancement and fit-to-page scaling. Measure a first print at actual size. Let the ink dry fully before stacking or placing it on paper.
+
+`--mirror` flips the entire cyanotype page horizontally, including labels. Leave driver mirroring off. Turn the printed face down onto the light-sensitive coating. With the ink touching the paper, the film base cannot hold the image away from the surface. The final print reads correctly. If the driver already reverses the page, omit the Phototek flag.
+
+Check a word on a test sheet through the back of the film before exposing. It should read normally with the ink side down. Remember that a contact print is the size of its negative. A black gutter on film will tend to leave a pale border on the print.

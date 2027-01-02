@@ -1,0 +1,56 @@
+# Edit the sequence {#sec-selection}
+
+![L1001035.DNG. The back of a head interrupts the lines of an escalator.](plates/L1001035.jpg){fig-alt="A light-haired person seen from behind on a descending escalator, with another figure visible ahead."}
+
+An editor asks for two pictures about looking away. The escalator photograph and the figure in a hat might make the pair. Begin with a broad view, take out the distractions and keep a record of the choice that someone else can reproduce.
+
+## Read across months
+
+Open `index.html` directly. Up to 120 photographs fit on one sheet. A larger archive opens on the newest month. Use the year and month menu or **Newer** and **Older**. A busy month can occupy several pages.
+
+Dates in **From** and **To** include both ends. Use the same date twice for one day. Choose a camera and lens, including the unknown entries for pictures with incomplete tags. Search filenames or metadata. Each restriction narrows the others. The count covers the whole collection and the menu gives matching counts by page.
+
+For the study, choose the M11 and search for `L10010`. You should see the escalator and the hat. On a large collection the first text search may pause to read metadata from the other pages. It does not need to load all the photographs. **Clear filters** returns to the full set.
+
+## Work full screen
+
+Click a picture. Use Left and Right or the on-screen arrows to move within the filtered results, even across months. The viewer stops at each end. Frames with no preview are absent from its count. A browser that declines full screen still gives you a window-filling view.
+
+Open **Metadata** on the picture. Use **Find a field or value** for a lens model, camera serial number or credit. **Close** returns to the same frame. Download either member of a pair without leaving the viewer. **Esc** returns to the sheet with the selection intact.
+
+![For this example we added a camera JPEG to the DNG. The viewer can search both records. The four DNGs alone give one Original link each.](figures/viewer-metadata.png){fig-alt="A full-screen photograph with an open, searchable metadata table and links to the sidecars."}
+
+A displayed Leica M aperture may be an estimate. Phototek can fall back to ApertureValue if FNumber is missing. For a technical edit check the maker, lens specification, focal length, shutter speed and ISO in the full record.
+
+## Save a decision
+
+A browser search is temporary. For a lasting edit, give the selected photographs a common field. Back up the JSON files first. On the two study cards, open **JSON** to identify the sidecar in `metadata/`. In a text editor, change only its `custom` object. Keep every other field in the file. The result inside `custom` should look like this.
+
+```json
+{
+  "project": "Study",
+  "edit": "Away",
+  "status": "proof"
+}
+```
+
+For a DNG/JPEG pair, update both records if you want both sources eligible when filtering. The card links to the DNG sidecar and the table also links to the JPEG record. The edit is case-sensitive in the extensions.
+
+```sh
+python3 phototek.py --rebuild "$A"
+python3 extensions pdf "$A" --meta edit=Away --list
+python3 extensions slideshow "$A" --meta edit=Away --list
+```
+
+Look for `L1001035.DNG` and `L1001082.DNG`. Save the list next to the proof if you need a record of what was approved. Changing a field later changes the next selection. The filter chooses which frames belong in the set. The player determines their running order.
+
+## Hang the sheet differently
+
+Classic opens in Light. Fondation alternates soft caption colours. Leica sets a red accent against a monochrome layout. Magnum gives the first match more space on wide screens. Choose **Light**, **Dark** or **System** independently of **Theme**. Your filters and place survive a change. The browser remembers choices per archive where storage is available.
+
+```sh
+python3 phototek.py --rebuild "$A" \
+  --theme fondation --mode dark
+```
+
+This sets the initial appearance for a new reader. Saved preferences take precedence. Other than Classic, themes default to System. Check the hanging order on a narrow screen too. A lead image can change when a reader filters the set.
