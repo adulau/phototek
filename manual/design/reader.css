@@ -1,5 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 body { font-family: serif; line-height: 1.42; }
+section > p, section li {
+  text-align: justify;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+code { -webkit-hyphens: none; hyphens: none; }
 h1, h2, h3 { font-weight: normal; text-align: left; page-break-after: avoid; }
 h1 { font-size: 2em; letter-spacing: -.035em; line-height: 1.08; }
 h2, figcaption, table { font-family: sans-serif; }
