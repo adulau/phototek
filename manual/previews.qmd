@@ -1,0 +1,37 @@
+# Make a proof you can trust {#sec-previews}
+
+![L1000228.DNG. Leica M Monochrom (Typ 246), 35 mm. Follow the small branches against the sky.](plates/L1000228.jpg){fig-alt="Two windswept trees on a beach with fine branches silhouetted against bright clouds."}
+
+The sand, the small branches and the bright edges of the clouds ask different questions of a proof. A tiny thumbnail may be enough to find this photograph. It tells you very little about how the branches will hold together on paper.
+
+## Three ways to see one photograph
+
+**Camera preview.** A DNG can contain several versions. On this Typ 246 file there is a 160 × 120 thumbnail and a 1472 × 976 JPEG. Phototek extracts the larger preview into `previews/`. The plate above is that preview.
+
+**Camera JPEG.** A standalone JPEG can be shown at its full original resolution. If a photographer or licence needs adding, Phototek can use a separate credited JPEG without recompressing the picture. ExifTool may leave malformed minor maker notes out of this derivative. The camera file is preserved.
+
+**Rendered JPEG.** With rawpy and Pillow available, the importer develops Typ 246 DNGs automatically. It checks the original against its full checksum and turns the raw pixels into an upright JPEG. The default long edge is 3840 pixels, quality 92, with no enlargement. Judge the tone separately. A raw conversion can look different from the camera's rendering.
+
+## Choose a rendering policy
+
+For a quick card handover, add `--no-jpeg-cache` to the import. At a desk, fill the missing renders without the card. The following commands assume the archive path `A` from your session.
+
+```sh
+python3 phototek.py --jpeg-cache "$A" --camera 246
+python3 phototek.py --jpeg-cache "$A" --camera M11 \
+  --jpeg-size 4096 --jpeg-quality 95
+```
+
+The camera match is a case-insensitive substring. Omit it for all DNGs. Use `--jpeg-size 0` for full resolution or a positive pixel limit. Quality accepts 1 through 100. Use full resolution selectively for large prints. Compare the increase in archive size with the detail you actually need.
+
+A cache job skips matching renders, regenerates changed settings and resumes when repeated. Add `--force` to render again at the same settings. Ordinary imports retain existing custom renders and can fill missing Typ 246 renders for files still on the card. Without a working renderer you can finish the import, read the warnings and return later. A plain `--rebuild` never develops a DNG.
+
+## Recognise a pair
+
+A DNG and camera JPEG normally share one card when the filename stem, capture time and camera model agree. Conflicting serial numbers or several possible DNGs keep ambiguous files apart. A previously imported cache JPEG named for the complete checksum can follow its DNG even across months.
+
+The contact sheet, slideshow and PDF choose among available JPEGs by pixel count. A render wins a tie. If one fails to decode, another version can stand in. The DNG supplies the caption. The largest file in bytes need not have the most pixels, and resolution alone cannot tell you which tonal interpretation you prefer.
+
+Use **DNG** and **JPG** to retrieve the two originals. A single file has an **Original** link. For a cache render, look in **Metadata** for `jpeg_cache`. Its relative path, dimensions, byte count, quality and requested limit describe the derived file.
+
+**At the desk.** Compare an M11 frame and the Typ 246 frame at the intended viewing distance. If the cached image appears unchanged, inspect the dimensions of the paired JPEG. It may still be the largest available source.

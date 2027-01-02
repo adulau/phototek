@@ -1,0 +1,29 @@
+---
+toc: false
+---
+
+::: {.content-visible when-format="html" unless-format="epub"}
+<div class="editions"><a href="phototek.pdf" download="">Download PDF ↓</a><a href="phototek.epub" download="">Download EPUB ↓</a></div>
+:::
+
+# Why I made Phototek {.unnumbered}
+
+::: {.content-visible when-format="html"}
+![A line of trees recedes into mist. Leica M11 Monochrom, 50 mm.](plates/L1000713.jpg){fig-alt="Dark trees on the left fade into fog across a lake, reflected in the water."}
+:::
+
+I want to be able to take a card out of a camera, put the photographs somewhere safe and look at them. Years later, when I remember the line of trees in the mist but have forgotten the filename, I want to find that frame again. I might want it for a projection tonight or as a negative for a contact print tomorrow.
+
+That is why I made Phototek. You can see some of my work on [Flickr](https://flickr.com/photos/adulau/). Where I choose to show a photograph is a separate decision from where I keep it. I want to be able to withdraw a picture from a service, change computers or spend a weekend without a connection and carry on working.
+
+My idea of *low-tek* is quite practical. Open a drawer in the archive and you find ordinary files, dated and named. A text record alongside the collection tells you about each photograph. A browser opens the contact sheet. Copy the directory to another machine and those relationships travel with it. If the software disappears, you can still read the photographs and their records.
+
+The interesting part of automating the routine is the time it leaves for looking. I can make the same selection appear on a screen and on a sheet of paper, then ask which frames belong together. With cyanotype I can take a decision made in front of a monitor to the washing tray and see whether it holds.
+
+*Alexandre Dulaunoy*
+
+## How to use this book
+
+Start with the four sample photographs in [the first session](#sec-first-roll). If a card is already on your desk, read [the archive procedure](#sec-archive) before you clear it. For a show, take the [installation notes](#sec-exhibition) to the venue. For a first blue print, work through [the negative](#sec-negative), [the wet process](#sec-cyanotype) and [the edition record](#sec-editions) in order.
+
+The book follows one working archive. Short assignments invite you to make a decision, then check it against a tangible result. All photographs, including those in the screen reproductions, are © Alexandre Dulaunoy, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

@@ -1,0 +1,79 @@
+# Bring a card home {#sec-archive}
+
+Two photographers finish a job with files called `L1000713.DNG`. Both cameras have run through the same numbers. A folder organised only by filename forces a choice before anyone has seen the frames. Let the contents of the files settle that question.
+
+## One card at a time
+
+Check that the camera clock, the mounted volume and the destination disk make sense. A wrong camera clock can put a winter job under last summer's date. Record the discrepancy while you still remember it. Use separate paths here so the study archive stays available for later exercises. Neither directory may sit inside the other.
+
+```sh
+INBOX="/run/media/$USER/LEICA M/DCIM"
+LIBRARY="$HOME/Pictures/Phototek"
+LOGS="$HOME/Pictures/Import-logs"
+mkdir -p "$LOGS"
+python3 phototek.py "$INBOX" "$LIBRARY" \
+  --author "Your name" --license "All rights reserved" \
+  --meta "project=Night shift" --meta "city=Brussels"
+```
+
+Substitute the mount path, rights and job details. Keep the quotes around paths with spaces. For a second photographer, change the credit before the next import. On a shared card, give only information that applies to all the new files, or import separate source folders.
+
+Phototek descends into subdirectories for DNG, JPG and JPEG files, ignoring case and skipping symbolic links. Keep videos, audio, XMP sidecars and other raw formats separately. **A successful Phototek import does not certify that every file on the card has been copied.**
+
+## Follow one original
+
+The trees in the sample collection live here, relative to the archive.
+
+```text
+2016/05/14/3f33b6f675aa8299_L1000228.DNG
+```
+
+Phototek prefers the original exposure time, then the creation time and finally the file's modification time in local time. The JSON field `date_source` tells you which was used. Moving a file between disks can change the last of these dates.
+
+The prefix is the first 16 hexadecimal characters of the file's SHA-256 checksum. The full value identifies the record. Phototek checks the bytes of a new copy, and a conflicting destination stops that copy. Files with identical contents share the original even when they arrive under different names. Two different negatives with the same camera filename get distinct prefixes.
+
+A matching prefix already on the source is recognised without regard to case. Phototek keeps one on disk and removes it from the display name for new imports. An unrelated prefix remains part of the name. A second import keeps the established path and the original custom fields.
+
+## Read the progress report
+
+In a terminal the initial scan finds unchanged files. The bar shows processed, skipped, remaining and, when needed, failed files. A failure moves the percentage forward too. The estimate starts after successful work and excludes the initial scan. Raw rendering and sheet generation can continue after the import bar finishes.
+
+For a long import, save diagnostics separately. Keep the same credit and project options when resuming the job. Check the exit status immediately.
+
+```sh
+python3 phototek.py "$INBOX" "$LIBRARY" --progress \
+  --author "Your name" --license "All rights reserved" \
+  --meta "project=Night shift" --meta "city=Brussels" \
+  > "$LOGS/import.log" 2> "$LOGS/progress.log"
+echo "$?"
+```
+
+A nonzero status warrants investigation. Read the failed paths. A file in a dated folder can be a verified copy whose preview or record still needs attention. With `--no-progress`, files are processed as discovered. Redirected output normally uses this quieter behaviour.
+
+## Resume after an interruption
+
+Run the same import again. A successful file leaves a checkpoint in `metadata/cache.sqlite3`. Phototek checks source identity, size and timestamps along with the expected archive files. Unchanged files can skip hashing, copying and ExifTool. New, changed or failed work is retried. A different mount point or a lost database can mean a slower pass. Identical photographs still deduplicate.
+
+Use `--force` (also `--force-reimport`) to read the source bytes and tags again when attributes may be misleading. A forced pass can be expensive. It preserves existing credit, custom fields and paths. It will refuse a conflicting copy. Investigate that conflict against a trusted backup before changing either file.
+
+{{< pagebreak >}}
+
+## Credit the work
+
+Set the artist field in the camera if possible. Phototek looks for EXIF Artist first, then XMP Creator and IPTC By-line. It checks XMP License and then Usage Terms for the licence. The options `--author` and `--license` fill gaps, even on a return visit to the same card. A project label supplied with `--meta` applies only to new records.
+
+The credit appears in the JSON record and on the contact sheet. Phototek can write EXIF Artist, XMP Creator and Usage Terms into the JPEG derivatives. Give a licence URL to include the XMP licence link as well. The original DNG or JPEG keeps its existing metadata. Before sharing any file, check for location and camera serial numbers as well as the intended credit.
+
+## Before clearing a card
+
+1. Compare the source file count with the report. Account for duplicates, pairs and unsupported files. Open photographs from the beginning, middle and end of the job.
+2. Check both file links on a paired card. Read the capture date and credit in **Metadata**. Resolve every failure.
+3. Copy the complete archive to independent storage after the import finishes. Keep a second backup in another location. Check the copy and open its sheet with the working disk disconnected.
+4. Only then consider reusing the card. Do not rely on a contact sheet thumbnail as evidence that the full original can be restored.
+
+A practical target is three copies on two types of storage, one off site. Keep at least one version protected from accidental changes to the working copy. A synchronised deletion can travel just as quickly as a new photograph.
+
+```{=typst}
+#worksheet(("Job / date", "Photographer / rights", "Card / camera", "Originals / pairs",
+  "Exceptions", "Backup locations", "Restore checked by"))
+```

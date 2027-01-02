@@ -4,6 +4,13 @@
 Phototek copies DNG and JPEG photographs from a camera card or directory into a dated
 archive and builds a static, searchable contact sheet. It leaves the card alone.
 
+Read [*Phototek — From Camera Card to Exhibition Print*](https://adulau.github.io/phototek/)
+for a working photographer's guide to the archive, editing a sequence, projecting
+a show and making a cyanotype edition. Start with the four photographs below.
+Download the [PDF](https://adulau.github.io/phototek/phototek.pdf) or
+[EPUB](https://adulau.github.io/phototek/phototek.epub) for offline use,
+or [build the book from source](manual/README.md).
+
 ![Phototek contact sheet with four black-and-white photographs of a person in a hat, a woman on an escalator, a misty lakeshore and windswept trees on a beach](samples/contact-sheet.png)
 
 *[Sample photographs](https://foo.be/phototek/sample/) © Alexandre Dulaunoy,

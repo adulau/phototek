@@ -1,0 +1,56 @@
+# Project the work {#sec-exhibition}
+
+A photograph that works for three seconds on a contact sheet may need twelve seconds on a wall. Before committing to the print order, try the work at the scale and pace at which a visitor will encounter it.
+
+## Rehearse without a projector
+
+The slideshow and PDF tools are independent readers of the archive. They read the JSON records and JPEGs. Neither needs the importer, a running database, a raw decoder or a network. Run `python3 extensions` from the Phototek directory to see the installed tools.
+
+The listing command works with plain Python 3.11 or later. Try it on the photographs selected for *Away*.
+
+```sh
+python3 extensions slideshow "$A" \
+  --meta edit=Away --meta status=proof --list
+```
+
+Read the dates, filenames, camera and lens. A DNG/JPEG pair gets one slot when the pairing is unambiguous. A frame without a displayable JPEG may be missing. Investigate before you promise a running time.
+
+Filters combine. The two dates are inclusive. Camera, lens and author match part of a name in either case. A custom field must match exactly. Repeat `--meta` to require several fields. This second example finds three files in the original study.
+
+```sh
+python3 extensions slideshow "$A" \
+  --from 2026-01-01 --to 2026-12-31 --camera M11 \
+  --lens Summicron --author Dulaunoy --list
+```
+
+Order is chronological. `--shuffle` randomises once at startup. `--limit 20` keeps the first twenty after ordering. A new shuffled run can choose different frames. For an approved selection, keep the same custom field on each selected record and leave shuffle off.
+
+## Set up the second screen
+
+Use the distribution Python for GTK on Debian or Ubuntu, even if your raw renderer lives in a virtual environment. Extend the desktop across the laptop and projector. Mirroring the desktop gives you only one logical surface.
+
+```sh
+sudo apt install python3-gi gir1.2-gtk-3.0
+/usr/bin/python3 extensions slideshow --list-monitors
+/usr/bin/python3 extensions slideshow "$A" \
+  --monitor external --interval 8 --captions \
+  --meta edit=Away --once
+```
+
+`primary` is the default. `external` selects the first non-primary monitor. For a particular screen use its number, starting at zero. If the desktop reports no primary, the first is treated as primary. A missing target stops the show. Some Wayland desktops place windows themselves. Start with `--windowed`, move the window and press **F**.
+
+![A captioned rehearsal with the Typ 246 frame. Check legibility from the back of the room.](figures/slideshow.png){fig-alt="A wide screen showing the beach photograph with the filename, camera, date and credit below."}
+
+## Give the operator a cue sheet
+
+| Key | During the show |
+|---|---|
+| Space | Pause or resume the timer |
+| Left or Right | Step one photograph, even when paused |
+| C | Show or hide captions and credits |
+| F | Enter or leave full screen |
+| Esc or Q | End the show |
+
+By default, pictures fit the screen uncropped, advance every five seconds and loop. Set `--interval` between 0.1 and 86400 seconds. The command above plays once. Omit `--once` for the installation. For a silent wall of 24 frames at eight seconds each, allow about three minutes and twelve seconds per cycle.
+
+Watch a full cycle. Walk to the edges of the room, check for clipped projections and look at the first frame after the last. If captions are off, plan a credit panel. Disable sleep and notifications on the playback machine. The player reads the selection once and loads one image at a time, trying alternatives for bad JPEGs. Restart it after changing the selection or importing new files.

@@ -1,0 +1,80 @@
+# From test sheet to edition {#sec-editions}
+
+After you have established a reliable exposure, choose the curve. Use a frame that asks something of both ends of the scale. In the Typ 246 photograph the shadows below the trees should retain texture and the bright sky should still separate from the paper.
+
+## Start with a scale
+
+In `samples/` you will find a [standard scale](https://raw.githubusercontent.com/adulau/phototek/main/samples/cyanotype-steps.pdf) and a [mirrored scale](https://raw.githubusercontent.com/adulau/phototek/main/samples/cyanotype-steps-mirrored.pdf). These A5 sheets run from original black to original white in 21 steps, at twelve strengths. Use the mirrored version for ink-side-down contact. Print at actual size, expose at the time you measured, wash and wait for the sheet to dry.
+
+Mark the row where you can distinguish the most neighbouring steps, especially at the ends. A clear difference between pale steps can matter more for mist than for a silhouette. Select a region to test with a photograph. Keep exposure fixed throughout this comparison.
+
+## Compare one image six ways
+
+```sh
+python3 extensions pdf "$A" "$OUT/strengths.pdf" \
+  --photo L1000228.DNG --cyanotype-test --mirror
+```
+
+You get one photograph repeated at 1.00, 1.20, 1.40, 1.60, 1.80 and 2.00 by default. Each label has an eleven-step strip processed with the same curve as its frame. Without `--photo` the first readable result of your filters is used. A specific filename makes later comparisons easier.
+
+![The comparison sheet shown before mirroring. On the transparency the text should be reversed when viewed from the ink side.](figures/cyanotype-photo-test.png){fig-alt="The same beach photograph printed six times as a grayscale negative. Each frame has a strength and an eleven-step strip." width=75%}
+
+Use the labelled grid for a test. You can change size, orientation and frames per page. The comparison keeps full framing. A normal negative, an explicit fixed strength or a saved profile would defeat the test and cannot be combined with it.
+
+Suppose 1.20 holds the branches but leaves too little separation in the sand, while 1.40 separates the sand and loses the clouds. Make a second test with closer values. Use at least two distinct numbers from 1 to 3 with up to two decimals. They print in the order you supply.
+
+```sh
+python3 extensions pdf "$A" "$OUT/fine-test.pdf" \
+  --photo L1000228.DNG --cyanotype-test --mirror \
+  --test-strengths 1.25,1.30,1.35,1.40
+```
+
+## Keep the result with the materials
+
+For this example, say the dry print at 1.35 wins. The names and number below illustrate record keeping. Your own coated paper decides the value.
+
+```sh
+python3 extensions pdf profiles save studio --strength 1.35 \
+  --printer "Epson P700" --ink "UltraChrome PRO10" \
+  --transparency "Fixxons" --paper "Arches Platine"
+python3 extensions pdf profiles list
+```
+
+Profiles are local to the user and independent of the archive. Saving and listing need only Python. Each JSON file lives in `~/.config/phototek/cyanotype/`, or under `$XDG_CONFIG_HOME/phototek/cyanotype/` if that variable is an absolute path. Back up this directory separately. Copy a profile to the same location on another workstation to transfer it.
+
+Use another name after a change of stock. To deliberately update an existing name, repeat the complete save command with `--replace`. A missing or malformed profile stops the export. It cannot quietly choose a new strength.
+
+## Print a master
+
+```sh
+python3 extensions pdf "$A" "$OUT/trees-master.pdf" \
+  --photo L1000228.DNG --cyanotype-profile studio \
+  --format A4 --per-page 1 --landscape \
+  --style raw --no-crop --mirror
+```
+
+Check the setup reported in the terminal. The profile supplies the fixed strength. Choose the layout, mirroring and driver settings each time. The negative is still a PDF. Inspect its actual size, print it on film and expose one full-size proof before committing the edition. Watch for edge falloff or contact problems that did not appear on the small test.
+
+{{< pagebreak >}}
+
+## Keep a bench record
+
+The profile holds five values. Keep the rest of the decisions with the physical proof. Copy this record for each edition.
+
+| Record | Enter at the bench |
+|---|---|
+| Identity | Filename, full checksum, proof revision, edition number |
+| Image | Source JPEG dimensions, crop, print size, PDF filename |
+| Negative | Profile name, strength, mirror setting, driver media and quality |
+| Materials | Printer, ink, film batch, paper batch and coated side |
+| Coating | Kit and batch, mixture, brush, coats and drying time |
+| Exposure | Light source, distance, glass, time and test strip |
+| Finish | Water, wash time, dry assessment and date |
+| Decision | Accepted print, rejected print or next single change |
+
+Number the accepted prints only after comparing them with the dry master under consistent light. Save the master PDF and the exact profile with the edition notes. A future raw decoder or printer driver may produce a different starting point.
+
+```{=typst}
+#worksheet(("Frame / edition", "Image / proof", "Profile / strength", "Printer / support",
+  "Coating / paper", "Exposure", "Wash / dry", "Decision / date"))
+```

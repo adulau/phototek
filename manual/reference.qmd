@@ -1,0 +1,93 @@
+# Care of the archive {#sec-reference}
+
+The long-term test of an archive is whether another person can make sense of it on a machine that has never run Phototek. Leave a short inventory with the backup and rehearse a restore.
+
+## What to keep
+
+| Location | Role |
+|---|---|
+| `YYYY/MM/DD/` | Original files with a checksum prefix. Preserve these bytes. |
+| `metadata/*.json` | One sidecar per original, named with the full checksum. Preserve these records and your edits. |
+| `previews/` | Embedded DNG previews or credited copies of JPEGs. Keep them for immediate browsing. |
+| `jpeg-cache/` | Developed JPEGs. Regenerable, but preserve an exact render used for an edition. |
+| `metadata/cache.sqlite3` | Index and import checkpoints. A lost index can be rebuilt. A subsequent card scan may take longer. |
+| `index.html` and `metadata/sheets/` | The contact sheet and its extra pages. Move these together for a working offline copy. |
+
+Keep print profiles, exported proofs, logs, custom styles and edition notes with the project backup. They may live outside the archive. Back up the program version you used as well. Avoid changing the working archive while copying it.
+
+## Read the footprint
+
+Click **Archive size** for exact bytes by top-level folder. **Root files** includes `index.html`. The number includes other regular files in the tree. Symbolic links are skipped. Unavailable entries are flagged. The figures describe the last generation of the sheet, and disk allocation can differ from these byte counts.
+
+![The sample archive. Compare the two year directories with the JPEG cache and previews.](figures/archive-size.png){fig-alt="Archive size table with year folders, derived files and a total of 211.8 MiB."}
+
+**Original size** covers the available archived originals, including both files of a pair. **Total photos** counts a pair once. The footer counts distinct known cameras and lenses by name. Click the photo, original size, camera or lens total to open the statistics by year, month, camera or lens. Unknown equipment has its own rows. Each month is counted once across pages.
+
+The numbers cover the entire collection. Selecting a photo statistics row replaces the previous search and filters. **All photos** clears them. **Esc** or **Close** leaves the existing selection alone. Opening the folder table never changes the selection.
+
+## Verify a restored copy
+
+Restore to a separate directory. On Linux, compare a sample original with the full digest in its JSON filename. Here is the file named on the cover.
+
+```sh
+sha256sum "$A/2026/11/21/d8a7699e72292edb_L1000713.DNG"
+```
+
+The result should begin `d8a7699e72292edb`. Check all 64 characters against the record. For a larger collection, run the following read-only check on a trusted restore. It reads every recorded original and stops on a missing or mismatched file.
+
+```sh
+python3 - "$A" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+count = 0
+for sidecar in (root / "metadata").glob("*.json"):
+    photo = json.loads(sidecar.read_bytes())
+    original = (root / photo["original"]).resolve(strict=True)
+    if not original.is_relative_to(root):
+        raise SystemExit(f"Outside the archive {sidecar}")
+    with original.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if not actual == photo["sha256"] == sidecar.stem:
+        raise SystemExit(f"Mismatch {original}")
+    count += 1
+print(count, "originals checked")
+PY
+```
+
+Compare the count with your independent inventory. A missing sidecar is invisible to a check that starts from sidecars. Keep the last known good backup until the new one has passed.
+
+## What a rebuild can repair
+
+Run `python3 phototek.py --rebuild "$A"` after editing custom fields, changing styles or restoring files. It reads JSON and refreshes the database and pages without the card or ExifTool. It cannot reconstruct missing originals, lost custom fields or image pixels. Recover those from backup. For a lost raw render, run `--jpeg-cache`. For missing embedded previews retry the source import.
+
+Look in `metadata/` if a photograph has disappeared. Does the JSON parse? Does its `original` path exist under the root? If uncertain, compare with a known working copy. A stray `.phototek-*.part` file may indicate interrupted work. Check that the importer has stopped before cleaning up. Keep the card until you have verified recovery.
+
+## Personalise the sheet
+
+Create `themes/studio.css` beside `classic.css` with a few overrides. Start a name with a lowercase letter, then use lowercase letters, digits, hyphens or underscores. The names `dark` and `system` are reserved.
+
+```css
+:root {
+  --background: #fff;
+  --accent: #b4281a;
+  --mark: #b4281a;
+}
+```
+
+Put dark overrides in `themes/studio.dark.css`. Classic supplies the layout and shared dark palette. Leave the choice of palette to the mode control. Rebuild with `--theme studio --mode system` to embed both files in the sheet. Readers can switch appearance without the theme directory or a network. The older `--theme dark` and `--theme system` select those modes with Classic.
+
+## Extend the process
+
+A new extension is an independent `extensions/NAME.py`. The launcher lists sibling scripts except names beginning with an underscore. Install only trusted scripts. Accept the archive as the first positional argument, provide `--help` and write any output elsewhere. The importer never needs to load an extension.
+
+Read `metadata/<sha256>.json`. Check the digest, ISO capture time `taken_at`, display `filename` and relative `original`. Use `author`, `license`, `custom` and ExifTool `tags` for labels. Camera tags may include location and serial numbers. Resolve file paths under the archive root and reject paths leading outside it.
+
+Verify a `jpeg_cache.path` against the expected checksum filename and its recorded byte count. Its pixels are already upright. Applying the camera's orientation again would turn them twice. Fall back to the corresponding preview or an available camera JPEG. The [slideshow source](https://github.com/adulau/phototek/blob/main/extensions/slideshow.py) illustrates this approach.
+
+## Credits and further reading
+
+[Phototek](https://github.com/adulau/phototek) and the text and design of this manual are licensed under the [GNU Affero General Public License, version 3](https://github.com/adulau/phototek/blob/main/LICENSE). [Sample photographs](https://foo.be/phototek/sample/) and their reproductions are © [Alexandre Dulaunoy](https://flickr.com/photos/adulau/), [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). The contact sheets and negatives show how framing, inversion and scale change the presentation. Your own photographs retain their existing rights.
+
+The [MISP book](https://github.com/misp/misp-book/) informed the choice of a single Quarto source for three editions. The typographic design draws on [Studio Victor Balko's identity for Steidl Publishers](https://www.victorbalko.com/steidl-ci/index.html). The digits on the cover are the archive prefix for the lakeshore photograph.
