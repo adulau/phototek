@@ -4,11 +4,12 @@
 Phototek copies DNG and JPEG photographs from a camera card or directory into a dated
 archive and builds a static, searchable contact sheet. It leaves the card alone.
 
-![Phototek contact sheet with three black-and-white Leica photographs of a man in a hat, a woman on an escalator, and a misty lakeshore](samples/contact-sheet.png)
+![Phototek contact sheet with four black-and-white photographs of a person in a hat, a woman on an escalator, a misty lakeshore and windswept trees on a beach](samples/contact-sheet.png)
 
 *[Sample photographs](https://foo.be/phototek/sample/) © Alexandre Dulaunoy,
 [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
-The screenshots show resized camera previews. [Recreate this sheet](samples/README.md).*
+The first three photographs are from a Leica M11 Monochrom and the fourth is
+from a Leica M Monochrom (Typ 246). [Recreate this sheet](samples/README.md#recreate-the-contact-sheet).*
 
 ## Import
 
@@ -186,7 +187,7 @@ orange accents and alternating pastel captions. Try it with `--theme fondation`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="samples/fondation-dark.png">
-  <img src="samples/fondation-light.png" alt="Three Leica photographs by Alexandre Dulaunoy with coloured captions in the Fondation theme">
+  <img src="samples/fondation-light.png" alt="Four Leica photographs by Alexandre Dulaunoy with coloured captions in the Fondation theme">
 </picture>
 
 </details>

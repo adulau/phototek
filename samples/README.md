@@ -3,7 +3,8 @@
 
 The [four sample photographs](https://foo.be/phototek/sample/) are © Alexandre Dulaunoy
 and licensed under [CC BY-SA 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
-The screenshots show resized previews of the three M11 photos in all four themes.
+Each theme shows the three embedded Leica M11 Monochrom previews and the
+JPEG that Phototek renders from the Leica M Monochrom (Typ 246) DNG.
 
 - Classic ([light](contact-sheet.png) and [dark](dark.png))
 - Fondation ([light](fondation-light.png) and [dark](fondation-dark.png))
@@ -43,11 +44,25 @@ contact sheet links. The [Typ 246 photograph](https://foo.be/phototek/sample/3f3
 has a 160 × 120 thumbnail and a 1472 × 976 Leica preview. The test checks
 that Phototek extracts the larger preview and automatically renders a
 3840-pixel JPEG from the raw image when the renderer is installed.
-The test removes the temporary archive and leaves the
-downloaded files available for another run. To make a sheet you can browse,
-use a separate output directory.
+The test removes the temporary archive and leaves the downloads in place.
+
+## Recreate the contact sheet
+
+Use the four downloads and the raw renderer from the steps above. Allow
+about 700 MiB for the downloads, temporary copies and archive. The Typ 246
+download already has a Phototek checksum prefix. To match the screenshots,
+give a temporary copy its camera filename, `L1000228.DNG`, and import into a
+fresh archive. The verified downloads keep their original names.
 
 ```sh
-python3 phototek.py "$PHOTOTEK_SAMPLES" ~/Pictures/Phototek-sample \
+card="$(mktemp -d)"
+cp "$PHOTOTEK_SAMPLES"/L*.DNG "$card/"
+cp "$PHOTOTEK_SAMPLES/3f33b6f675aa8299_L1000228.DNG" "$card/L1000228.DNG"
+python3 phototek.py "$card" ~/Pictures/Phototek-sample \
     --author "Alexandre Dulaunoy" --license "CC BY-SA 4.0"
 ```
+
+After import, you can discard the temporary copies in `$card`.
+Open `~/Pictures/Phototek-sample/index.html` and use **Theme** and **Mode**
+to switch views. The screenshots use a browser width of 1680 pixels for
+Classic, Fondation and Leica, and 1366 pixels for Magnum.
