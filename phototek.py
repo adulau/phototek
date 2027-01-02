@@ -147,12 +147,14 @@ def publish_original(staged, dest):
         raise
     except OSError:
         # On volumes without hard links (e.g. FAT), reserve the name exclusively.
-        with dest.open("xb"):
-            pass
+        reservation = dest.open("xb")
         try:
+            reservation.close()
             os.replace(staged, dest)
-        except OSError:
-            dest.unlink(missing_ok=True)
+        except BaseException:
+            # Ctrl-C can also arrive just after the rename has succeeded.
+            if os.path.exists(staged):
+                dest.unlink(missing_ok=True)
             raise
 
 

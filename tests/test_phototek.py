@@ -146,6 +146,36 @@ class ArchiveTests(unittest.TestCase):
                 phototek.publish_original(staged, dest)
         self.assertEqual(dest.read_bytes(), b"photo")
 
+    def test_interrupted_publish_without_hard_links_can_resume(self):
+        source = self.card / "photo.dng"
+        source.write_bytes(b"photo")
+        dest = self.output / source.name
+        digest = phototek.sha256(source)
+        with patch("phototek.os.link", side_effect=OSError("unsupported")):
+            with patch("phototek.os.replace", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    phototek.copy_original(source, dest, digest)
+            self.assertFalse(dest.exists())
+            self.assertFalse(list(self.output.glob("*.part")))
+            phototek.copy_original(source, dest, digest)
+        self.assertEqual(dest.read_bytes(), source.read_bytes())
+
+    def test_interrupt_after_replace_keeps_verified_original(self):
+        staged = self.card / "staged"
+        dest = self.card / "original"
+        staged.write_bytes(b"photo")
+        replace = os.replace
+
+        def replace_then_interrupt(src, dst):
+            replace(src, dst)
+            raise KeyboardInterrupt
+
+        with (patch("phototek.os.link", side_effect=OSError("unsupported")),
+              patch("phototek.os.replace", side_effect=replace_then_interrupt),
+              self.assertRaises(KeyboardInterrupt)):
+            phototek.publish_original(staged, dest)
+        self.assertEqual(dest.read_bytes(), b"photo")
+
     def test_resume_rechecks_outputs_and_retries_failed_imports(self):
         (self.card / "photo.dng").write_bytes(b"photo")
         self.run_import()
