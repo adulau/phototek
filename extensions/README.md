@@ -232,6 +232,41 @@ python3 extensions pdf ~/Pictures/Phototek ~/Pictures/final.pdf \
     --style raw --no-crop --landscape
 ```
 
+### Save a cyanotype profile
+
+After comparing the dried prints, save the strength that worked best for
+your printer, ink, transparency and paper. Give each setup a name. The
+strength and materials below are examples.
+
+```sh
+python3 extensions pdf profiles save studio --strength 1.35 \
+    --printer "Epson P700" --ink "UltraChrome PRO10" \
+    --transparency "Fixxons" --paper "Arches Platine"
+python3 extensions pdf profiles list
+```
+
+The list shows each name, strength and all four materials. Choose the
+profile that matches your setup and use it with any Phototek archive.
+
+```sh
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/film.pdf \
+    --cyanotype-profile studio --mirror --style raw --no-crop --landscape
+```
+
+Here `--cyanotype-profile studio` applies the same curve as
+`--cyanotype --cyanotype-strength 1.35` to every photo. Phototek shows the
+setup in the terminal and leaves the PDF layout unchanged. Choose mirroring
+and printer settings separately for each print. You can use any layout and
+filters. Omit the profile when making a new test sheet or using `--negative`.
+
+If you change materials, test again and save another name. To update an
+existing profile, repeat the save command with the new strength (1 to 3)
+and `--replace`. Saving and listing need only Python. Each profile is a
+local JSON file in `~/.config/phototek/cyanotype/` or
+`$XDG_CONFIG_HOME/phototek/cyanotype/` when that variable points to an
+absolute path. Copy the file to the same directory on another computer
+to reuse the profile there.
+
 ### Filter a PDF
 
 Use the [slideshow filters](#pick-the-photos) to select dates, camera, lens,

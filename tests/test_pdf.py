@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -15,6 +16,9 @@ from unittest.mock import patch
 from extensions import pdf, slideshow
 from tests.test_jpeg import JPEG
 
+MATERIALS = ("--printer", "Epson P700", "--ink", "UltraChrome PRO10",
+             "--transparency", "Fixxons", "--paper", "Arches Platine")
+
 
 class ArchiveFixture(unittest.TestCase):
     def setUp(self):
@@ -24,6 +28,8 @@ class ArchiveFixture(unittest.TestCase):
         for folder in ("metadata", "previews", "jpeg-cache"):
             (self.root / folder).mkdir(parents=True)
         self.output = self.root.parent / "my sheet.pdf"
+        self.config = self.root.parent / "config"
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.config)))
 
     def add(self, number, name, taken="2025-01-02T14:00:00", *, preview=JPEG, **values):
         digest = f"{number:064x}"
@@ -38,6 +44,66 @@ class ArchiveFixture(unittest.TestCase):
 
     def args(self, *options):
         return pdf.parse_args([str(self.root), str(self.output), *options])
+
+
+class PdfProfileTests(ArchiveFixture):
+    def command(self, *args, check=True):
+        return subprocess.run([sys.executable, "-S", pdf.__file__, *args],
+                              text=True, capture_output=True, check=check)
+
+    def test_save_list_and_replace_without_an_archive_or_renderer(self):
+        self.assertIn("No saved", self.command("profiles", "list").stdout)
+        self.assertFalse(self.config.exists())
+        save = ("profiles", "save", "Liège studio", *MATERIALS, "--strength")
+        self.command(*save, "1.35")
+        self.command("profiles", "save", "cotton", *MATERIALS[:-1], "Cotton rag", "--strength", "2")
+        result = self.command(*save, "1.5", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--replace", result.stderr)
+        listing = self.command("profiles", "list").stdout
+        for value in ("Liège studio", "1.35", *MATERIALS[1::2], "cotton", "Cotton rag"):
+            self.assertIn(value, listing)
+        self.command(*save, "1.5", "--replace")
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(self.args("--cyanotype-profile", "Liège studio").cyanotype_strength, 1.5)
+            self.assertEqual(self.args("--cyanotype-profile", "cotton").cyanotype_strength, 2)
+
+    def test_reject_invalid_names_materials_and_strengths(self):
+        for options in (("../outside", *MATERIALS), ("  ", *MATERIALS), ("test", *MATERIALS[:-2]),
+                        ("test", *MATERIALS[:-1], " ")):
+            with self.subTest(options=options):
+                result = self.command("profiles", "save", *options, "--strength", "1.4", check=False)
+                self.assertNotEqual(result.returncode, 0)
+        for value in ("0.99", "3.01", "nan", "inf"):
+            with self.subTest(value=value):
+                result = self.command("profiles", "save", "test", *MATERIALS, "--strength", value, check=False)
+                self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.config.exists())
+
+    def test_unknown_or_broken_profile_never_falls_back_to_auto(self):
+        self.add(1, "street.DNG")
+        self.output.write_bytes(b"old proof")
+        command = (self.root, self.output, "--cyanotype-profile", "studio")
+        result = self.command(*command, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown cyanotype profile", result.stderr)
+        self.command("profiles", "save", "studio", *MATERIALS, "--strength", "1.35")
+        path = self.config / "phototek" / "cyanotype" / "studio.json"
+        profile = json.loads(path.read_text())
+        for contents in ("{", "[]", json.dumps(dict(profile, strength=True)),
+                         json.dumps(dict(profile, strength=4)), json.dumps(dict(profile, ink=None))):
+            with self.subTest(contents=contents):
+                path.write_text(contents)
+                result = self.command(*command, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(str(path), result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.output.read_bytes(), b"old proof")
+        self.command("profiles", "save", "working", *MATERIALS, "--strength", "1.5")
+        listing = self.command("profiles", "list", check=False)
+        self.assertNotEqual(listing.returncode, 0)
+        self.assertIn(str(path), listing.stderr)
+        self.assertIn("working", listing.stdout)
 
 
 class PdfSelectionTests(ArchiveFixture):
@@ -99,6 +165,9 @@ class PdfSelectionTests(ArchiveFixture):
         for options in (["archive"], ["--format", "A6"], ["--per-page", "0"], ["--limit", "-1"],
                         ["--format", "A5", "--per-page", "25"], ["--style", "bad"], ["--meta", "bad"],
                         ["--negative", "--cyanotype"], ["--cyanotype-strength", "1.5"],
+                        ["--cyanotype-profile", "studio", "--negative"],
+                        ["--cyanotype-profile", "studio", "--cyanotype-test"],
+                        ["--cyanotype-profile", "studio", "--cyanotype-strength", "1.5"],
                         ["--mirror"], ["--negative", "--mirror"],
                         ["--negative", "--cyanotype-test"], ["--cyanotype-test", "--cyanotype-strength", "1.5"],
                         ["--cyanotype-test", "--style", "raw"], ["--cyanotype-test", "--style", "rotated"],
@@ -277,6 +346,23 @@ class PdfPrintTests(ArchiveFixture):
         grey = image.getpixel((290, 420))
         self.assertEqual(len(set(grey)), 1)
         self.assertAlmostEqual(grey[0], 130, delta=3)
+
+    def test_saved_strength_reproduces_manual_mirrored_negative(self):
+        self.add(1, "street.DNG", preview=self.jpeg((180, 120), (128, 128, 128)))
+        self.add(2, "portrait.JPG", preview=self.jpeg((120, 180), (40, 100, 190)))
+        options = ("--style", "raw", "--mirror", "--no-crop", "--per-page", "2")
+        self.write("--cyanotype", "--cyanotype-strength", "1.35", *options)
+        expected = self.pixels().tobytes()
+        self.output = self.root.parent / "using profile.pdf"
+        command = [sys.executable, Path(pdf.__file__).parent, "pdf"]
+        subprocess.run([*command, "profiles", "save", "studio", *MATERIALS, "--strength", "1.35"],
+                       capture_output=True, check=True)
+        result = subprocess.run([*command, self.root, self.output, "--cyanotype-profile", "studio", *options],
+                                capture_output=True, text=True, check=True)
+        self.assertIn("studio", result.stderr)
+        self.assertIn("1.35", result.stderr)
+        self.assertEqual(self.pixels().tobytes(), expected)
+        self.assertFalse(self.text().strip())
 
     def test_launcher_reports_auto_strength_after_cropping(self):
         from PIL import Image
