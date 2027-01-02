@@ -194,6 +194,44 @@ deep blue to paper white, especially near the ends. Use that row's strength
 for your sheet. Every row has the same black and clear endpoints, so if
 neither end prints correctly, check exposure and ink coverage first.
 
+### Compare strengths on one photo
+
+Use `--cyanotype-test` to print the same photo at **1.00, 1.20, 1.40, 1.60,
+1.80 and 2.00** on one A4 sheet. Each frame has a strength label and an
+11-step grayscale strip processed with the same curve as the photograph.
+The [sample sheet](../samples/cyanotype-photo-test.png) shows all six negatives.
+
+```sh
+python3 extensions pdf ~/Pictures/Phototek --camera 246 --list
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/strengths.pdf \
+    --cyanotype-test --photo L1000228.DNG --mirror
+```
+
+Choose a display filename from `--list`. If cameras reused a filename,
+narrow the date or camera filters, or pass the 16-character archive prefix
+or full SHA-256 to `--photo`. A DNG/JPG pair uses its DNG name. Without
+`--photo`, the test uses the first readable photo in the filtered selection.
+
+The test uses the labelled grid so every copy has the same size, orientation
+and full framing. Use `--format`, `--landscape` and `--per-page` to change the
+layout. With `--mirror`, leave printer mirroring off and place the ink side
+against the paper. Keep your film, printer settings and exposure fixed.
+
+After the print dries, compare highlight detail, shadow separation and
+the steps under each frame. To refine the result, supply two or more
+distinct strengths from 1 to 3 with up to two decimal places. Phototek
+prints them in the order given. Then use your preferred value for the
+final negative. These commands illustrate a second test and a final print
+at 1.35.
+
+```sh
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/fine-test.pdf \
+    --photo L1000228.DNG --cyanotype-test --test-strengths 1.25,1.30,1.35,1.40 --mirror
+python3 extensions pdf ~/Pictures/Phototek ~/Pictures/final.pdf \
+    --photo L1000228.DNG --cyanotype --cyanotype-strength 1.35 --mirror \
+    --style raw --no-crop --landscape
+```
+
 ### Filter a PDF
 
 Use the [slideshow filters](#pick-the-photos) to select dates, camera, lens,
